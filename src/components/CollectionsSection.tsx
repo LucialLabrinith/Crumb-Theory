@@ -22,6 +22,13 @@ const PATISSERIE_MODEL_MAP: Record<string, PastryModelType> = {
   'vanilla-drip-cupcake': 'cupcake',
 };
 
+const RECIPE_MODEL_MAP: Record<string, PastryModelType> = {
+  'basque-cheesecake': 'basque-cheesecake',
+  'lemon-tea-cake': 'lemon-tea-cake',
+  'chocolate-walnut-tea-cake': 'chocolate-walnut-cake',
+  'cinnamon-apple-tea-cake': 'cinnamon-apple-cake',
+};
+
 export function CollectionsSection({
   onSelectRecipe,
   onOpenGoldenDetail,
@@ -34,12 +41,14 @@ export function CollectionsSection({
       : RECIPES.filter((r) => r.collection === activeFilter);
 
   const openPastryGoldenPage = (item: (typeof PATISSERIE_SHOWCASE_ITEMS)[number]) => {
+    const modelType = PATISSERIE_MODEL_MAP[item.id] ?? 'croissant';
     onOpenGoldenDetail({
       id: `golden-${item.id}`,
       kicker: item.category,
       title: item.title,
       subtitle: 'Signature Eggless Crumb Theory Studio Creation',
       image: item.image,
+      modelType,
       priceOrMetric: item.priceTag,
       specs: [
         { label: 'Bake Spec', value: item.bakeSpec },
@@ -68,6 +77,7 @@ export function CollectionsSection({
       title: recipe.title,
       subtitle: recipe.subtitle,
       image: recipe.image,
+      modelType: RECIPE_MODEL_MAP[recipe.id] ?? 'basque-cheesecake',
       priceOrMetric: `${recipe.bakeTemp} · ${recipe.bakeTime}`,
       specs: [
         { label: 'Pan Size', value: recipe.panSize },
@@ -103,15 +113,15 @@ export function CollectionsSection({
             className="text-center max-w-2xl mx-auto space-y-2.5 rounded-3xl bg-[#FAF6F0]/92 px-6 py-5"
           >
             <p className="text-xs font-semibold tracking-[0.18em] uppercase text-[#6E1E2A]">
-              3D Realistic Studio Photography · Hover to Inspect · Click to Stop
+              Interactive 360° 3D Models · Hover to Spin · Click to Stop
             </p>
             <h2 className="font-serif text-3xl sm:text-4xl lg:text-[2.65rem] font-semibold tracking-[-0.015em] text-[#1D0D0F] leading-[1.12] text-balance">
               Our Bakery Creations
             </h2>
             <p className="text-sm sm:text-base text-[#3A2226] leading-relaxed">
-              Real flaky French butter croissants, stacked almond macarons, and
-              chocolate-drip cupcakes sculpted with true 3D depth relief—hover to sweep,
-              click to pause, or open their Golden Folio Page for complete details.
+              Explore full 3D models of our flaky French butter croissants, Parisian macarons,
+              and chocolate-drip cupcakes from every side—hover to spin 360°, direct with your
+              mouse, click to stop, or open their Golden Folio Page.
             </p>
           </motion.div>
 
@@ -196,15 +206,15 @@ export function CollectionsSection({
               className="max-w-2xl rounded-3xl bg-[#FAF6F0]/92 px-6 py-4"
             >
               <p className="text-xs font-semibold tracking-[0.18em] uppercase text-[#6E1E2A]">
-                Signature Eggless Curriculum · 3D Realistic Cake Reliefs
+                Signature Eggless Curriculum · Interactive 360° 3D Cakes
               </p>
               <h3 className="mt-2 font-serif text-2xl sm:text-3xl lg:text-[2.2rem] font-semibold tracking-[-0.015em] text-[#1D0D0F] leading-[1.15] text-balance">
                 Interactive Cake Formulas &amp; Gram Scalers
               </h3>
               <p className="mt-2 text-sm sm:text-base text-[#3A2226] leading-relaxed">
-                Hover over any cake to inspect its realistic 3D depth relief, click the cake
-                to pause at any angle, open its Golden Detail Page, or slice to scale weights
-                from 0.5x to 2x.
+                Hover over any 3D cake model to spin it 360°, move or drag your mouse to
+                inspect every side, click to pause at any angle, open its Golden Detail Page,
+                or slice to scale weights from 0.5x to 2x.
               </p>
             </motion.div>
 
@@ -239,7 +249,7 @@ export function CollectionsSection({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-7">
             {filteredRecipes.map((recipe, idx) => {
-              const modelType = recipe.id as PastryModelType;
+              const modelType = RECIPE_MODEL_MAP[recipe.id] ?? 'basque-cheesecake';
 
               return (
                 <motion.div

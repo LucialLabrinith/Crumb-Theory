@@ -3,6 +3,7 @@ import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 
 type EnquiryStatus = 'new' | 'in-progress' | 'replied' | 'archived';
@@ -760,29 +761,55 @@ async function startServer() {
     res.json({ ok: true, siteSettings: store.siteSettings });
   });
 
+  // Guard unknown /api/* routes with clean JSON 404 instead of SPA HTML
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
+  // Clean JSON error handler (e.g., malformed JSON request bodies)
+  app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    const status =
+      typeof err === 'object' &&
+      err !== null &&
+      'status' in err &&
+      typeof (err as { status?: unknown }).status === 'number'
+        ? (err as { status: number }).status
+        : 500;
+    res.status(status >= 400 && status < 600 ? status : 500).json({
+      error: status === 400 ? 'Invalid JSON request body.' : 'Internal server error.',
+    });
+  });
+
   // =========================================================================
   // VITE DEV MIDDLEWARE OR PRODUCTION STATIC DIST
   // =========================================================================
 
-  if (process.env.NODE_ENV !== 'production') {
+  const httpServer = http.createServer(app);
+  const distDir = path.resolve(process.cwd(), 'dist');
+  const hasBuiltDist = fs.existsSync(path.join(distDir, 'index.html'));
+
+  if (process.env.NODE_ENV === 'production' && hasBuiltDist) {
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  } else {
     const { createServer: createViteServer } = await import('vite');
     const hmrDisabled = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
         allowedHosts: true,
-        hmr: !hmrDisabled,
+        hmr: hmrDisabled ? false : { server: httpServer },
         watch: hmrDisabled ? null : undefined,
       },
       appType: 'spa',
     });
     app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
   }
 
   const portArgIdx = process.argv.indexOf('--port');
@@ -798,7 +825,7 @@ async function startServer() {
       ? envPort
       : 3000;
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Crumb Theory server running on http://0.0.0.0:${PORT}`);
   });
 }

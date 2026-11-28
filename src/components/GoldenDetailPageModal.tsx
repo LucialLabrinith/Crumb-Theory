@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { GoldenDetailItem } from '../types/storefront';
 import { voiceNarrator } from '../utils/voiceNarrator';
+import { Pastry3DViewer } from './Pastry3DViewer';
 
 interface GoldenDetailPageModalProps {
   item: GoldenDetailItem | null;
@@ -169,16 +170,27 @@ export function GoldenDetailPageModal({
                     className="lg:col-span-5 flex flex-col justify-between space-y-5"
                   >
                     <div className="space-y-4">
-                      {item.image && (
+                      {(item.modelType || item.image) && (
                         <div className="relative rounded-2xl p-1.5 bg-gradient-to-br from-[#6E470C] via-[#A97822] to-[#4A2D05] shadow-[0_20px_40px_-14px_rgba(45,24,6,0.55)]">
-                          <div className="rounded-xl overflow-hidden bg-[#241315] aspect-[4/3]">
-                            <img
-                              src={item.image}
-                              alt={item.title}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                            />
-                          </div>
+                          {item.modelType ? (
+                            <div className="rounded-xl overflow-hidden bg-gradient-to-b from-[#FAF3E3] to-[#EFE0BC] aspect-[4/3]">
+                              <Pastry3DViewer
+                                model={item.modelType}
+                                textureUrl={item.image ?? ''}
+                                label={item.title}
+                                heightClass="h-full"
+                              />
+                            </div>
+                          ) : (
+                            <div className="rounded-xl overflow-hidden bg-[#241315] aspect-[4/3]">
+                              <img
+                                src={item.image}
+                                alt={item.title}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
+                          )}
                         </div>
                       )}
 

@@ -1476,9 +1476,8 @@ export function EbookSection({
               {filteredBooks.map((item, idx) => {
                 const isSelected = item.id === book.id;
                 return (
-                  <motion.button
+                  <motion.div
                     key={item.id}
-                    type="button"
                     initial={{ opacity: 0, rotateX: 16, y: 22, scale: 0.95 }}
                     whileInView={{ opacity: 1, rotateX: 0, y: 0, scale: 1 }}
                     viewport={{ once: true, amount: 0.12 }}
@@ -1487,14 +1486,17 @@ export function EbookSection({
                       delay: Math.min(idx % 5, 4) * 0.05,
                       ease: [0.16, 1, 0.3, 1],
                     }}
-                    onClick={() => handleSelectBook(item, true)}
-                    className={`group flex flex-col justify-between text-left rounded-2xl p-2.5 sm:p-3 transition-all duration-300 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E1E2A] ${
+                    className={`group flex flex-col justify-between text-left rounded-2xl p-2.5 sm:p-3 transition-all duration-300 ${
                       isSelected
                         ? 'bg-[#6E1E2A] text-[#FAF6F0] shadow-[0_20px_38px_-14px_rgba(110,30,42,0.55)] -translate-y-1'
                         : 'glass-panel text-[#241315] hover:-translate-y-1.5 hover:shadow-lg'
                     }`}
                   >
-                    <div>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectBook(item, true)}
+                      className="w-full text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E1E2A] rounded-xl"
+                    >
                       <div className="relative aspect-[3/4] w-full rounded-xl overflow-hidden bg-[#EAE0D2] shadow-sm">
                         <img
                           src={item.coverImage}
@@ -1526,7 +1528,7 @@ export function EbookSection({
                           {item.category}
                         </div>
                       </div>
-                    </div>
+                    </button>
 
                     <div className="mt-3 pt-2 border-t border-current/10 px-0.5 flex items-center justify-between gap-2">
                       <span
@@ -1540,30 +1542,19 @@ export function EbookSection({
                           ? `₹${item.priceInr}`
                           : item.priceUsd}
                       </span>
-                      <span
-                        role="button"
-                        tabIndex={0}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openEbookGoldenPage(item);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            openEbookGoldenPage(item);
-                          }
-                        }}
-                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full transition-colors ${
+                      <button
+                        type="button"
+                        onClick={() => openEbookGoldenPage(item)}
+                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C59B43] ${
                           isSelected
                             ? 'bg-[#E4C276] text-[#241315]'
                             : 'bg-[#F3ECE1] text-[#6E1E2A] hover:bg-[#E7C670] hover:text-[#241315]'
                         }`}
                       >
                         Golden Page →
-                      </span>
+                      </button>
                     </div>
-                  </motion.button>
+                  </motion.div>
                 );
               })}
             </div>

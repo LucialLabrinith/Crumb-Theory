@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Pause, Play, RotateCw } from 'lucide-react';
 
 export type PastryModelType =
@@ -17,9 +19,99 @@ interface Pastry3DViewerProps {
   label: string;
   heightClass?: string;
   className?: string;
-  /** True for studio cream-cutout pastries (croissant, macarons, cupcake) so cream bg keys out transparently */
+  /** Retained for fallback layout compatibility when WebGL is unavailable */
   keyOutCreamBg?: boolean;
   onTogglePause?: (paused: boolean) => void;
+}
+
+const MODELS_MODULE_URL = '/assets/aistudio/crumbtheory3dmodels_9e48c1f1.js';
+
+const MODEL_KEY_MAP: Record<PastryModelType, string> = {
+  'basque-cheesecake': 'basqueCheesecake',
+  'lemon-tea-cake': 'lemonTeaCake',
+  'chocolate-walnut-cake': 'chocolateWalnutCake',
+  'cinnamon-apple-cake': 'cinnamonAppleCake',
+  croissant: 'frenchCroissant',
+  macarons: 'parisianMacarons',
+  cupcake: 'chocolateDripCupcake',
+};
+
+const BASE_PITCH = 0.24;
+
+let modelsRegistryPromise: Promise<Record<string, string>> | null = null;
+const decodedGlbCache = new Map<PastryModelType, ArrayBuffer>();
+
+function decodeBase64DataUriToArrayBuffer(dataUri: string): ArrayBuffer {
+  const commaIdx = dataUri.indexOf(',');
+  const base64 = commaIdx >= 0 ? dataUri.slice(commaIdx + 1) : dataUri;
+  const binaryStr = window.atob(base64);
+  const len = binaryStr.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binaryStr.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
+async function fetchCrumb3DModelsRegistry(): Promise<Record<string, string>> {
+  const response = await fetch(MODELS_MODULE_URL);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch 3D models bundle (HTTP ${response.status})`);
+  }
+  const source = await response.text();
+  const registry: Record<string, string> = {};
+  const entryPattern =
+    /["']?([A-Za-z0-9_]+)["']?\s*:\s*["'](data:model\/gltf-binary;base64,[^"']+)["']/g;
+  let match: RegExpExecArray | null;
+  while ((match = entryPattern.exec(source)) !== null) {
+    registry[match[1]] = match[2];
+  }
+  if (Object.keys(registry).length === 0) {
+    throw new Error('No GLB model entries found in 3D models bundle');
+  }
+  return registry;
+}
+
+async function loadCrumb3DModelBuffer(model: PastryModelType): Promise<ArrayBuffer> {
+  const cached = decodedGlbCache.get(model);
+  if (cached) {
+    return cached.slice(0);
+  }
+
+  if (!modelsRegistryPromise) {
+    modelsRegistryPromise = fetchCrumb3DModelsRegistry();
+  }
+
+  const registry = await modelsRegistryPromise;
+  const exportKey = MODEL_KEY_MAP[model];
+  const dataUri = registry[exportKey];
+  if (!dataUri) {
+    throw new Error(`3D model "${exportKey}" not found in bundle`);
+  }
+
+  const buffer = decodeBase64DataUriToArrayBuffer(dataUri);
+  decodedGlbCache.set(model, buffer);
+  return buffer.slice(0);
+}
+
+function disposeObject3D(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.geometry?.dispose();
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of materials) {
+      if (!mat) continue;
+      const std = mat as THREE.MeshStandardMaterial;
+      std.map?.dispose();
+      std.normalMap?.dispose();
+      std.roughnessMap?.dispose();
+      std.metalnessMap?.dispose();
+      std.aoMap?.dispose();
+      std.emissiveMap?.dispose();
+      mat.dispose();
+    }
+  });
 }
 
 const isSoftwareWebGL = (() => {
@@ -37,104 +129,213 @@ const isSoftwareWebGL = (() => {
   }
 })();
 
+interface ViewerInteractionState {
+  paused: boolean;
+  hovered: boolean;
+  visible: boolean;
+  autoSweepRemaining: number;
+  hoverAnchorYaw: number;
+  targetYaw: number;
+  targetPitch: number;
+  currentYaw: number;
+  currentPitch: number;
+  isDragging: boolean;
+  dragLastX: number;
+  dragLastY: number;
+  dragMoved: boolean;
+}
+
+interface ActiveViewerEntry {
+  canvas: HTMLCanvasElement;
+  ctx2d: CanvasRenderingContext2D;
+  scene: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  pivot: THREE.Group;
+  state: ViewerInteractionState;
+  cssWidth: number;
+  cssHeight: number;
+  elapsed: number;
+  needsRender: boolean;
+}
+
 /**
- * Photorealistic 3D Relief Shader (Vertex Displacement + Dynamic Studio Specular)
- * Converts a REAL 8K studio food photograph into a true sculpted 3D volumetric relief
- * with real depth parallax, dynamic directional bakery highlights, and zero cartoon clay geometry!
+ * Shared single-WebGLRenderer stage pool so all 7+ 3D pastry viewers share ONE WebGL context
+ * and ONE studio RoomEnvironment texture—preventing browser WebGL context-limit exhaustion.
  */
-const RELIEF_VERTEX = `
-  uniform sampler2D uMap;
-  uniform float uDepth;
-  uniform float uKeyOutCream;
-  varying vec2 vUv;
-  varying float vHeight;
-  varying vec3 vNormalDir;
+interface SharedWebGLPool {
+  renderer: THREE.WebGLRenderer;
+  envTexture: THREE.Texture;
+  maxAnisotropy: number;
+  dpr: number;
+  currentW: number;
+  currentH: number;
+  entries: Set<ActiveViewerEntry>;
+  rafId: number;
+  swTimerId: number | null;
+  lastNow: number;
+  running: boolean;
+}
 
-  float sampleHeight(vec2 uv) {
-    vec3 c = texture2D(uMap, clamp(uv, 0.002, 0.998)).rgb;
-    vec2 centered = (uv - 0.5) * 2.0;
-    float radialDome = max(0.0, 1.0 - dot(centered, centered) * 0.92);
-    float luma = dot(c, vec3(0.299, 0.587, 0.114));
+let sharedPool: SharedWebGLPool | null = null;
+let sharedPoolFailed = false;
 
-    if (uKeyOutCream > 0.5) {
-      // Detect warm cream studio backdrop (#F4EBD9 .. #FAF6F0) and flatten it to 0 depth
-      float bgDist = length(c - vec3(0.955, 0.915, 0.855));
-      float subjectMask = smoothstep(0.055, 0.155, bgDist);
-      // Sculpt real pastry folds & volume forward in Z-space
-      return subjectMask * (0.48 * radialDome + 0.52 * (0.35 + (1.0 - abs(luma - 0.55)) * 0.65));
+function getSharedWebGLPool(): SharedWebGLPool | null {
+  if (sharedPoolFailed) return null;
+  if (sharedPool) return sharedPool;
+
+  try {
+    const renderer = new THREE.WebGLRenderer({
+      antialias: !isSoftwareWebGL,
+      alpha: true,
+      powerPreference: 'high-performance',
+      preserveDrawingBuffer: false,
+    });
+    renderer.setClearColor(0x000000, 0);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.92;
+    renderer.setPixelRatio(1);
+    renderer.setSize(320, 260, false);
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const roomEnv = new RoomEnvironment();
+    const envRT = pmrem.fromScene(roomEnv, 0.04);
+    roomEnv.dispose();
+    pmrem.dispose();
+
+    const dpr = isSoftwareWebGL ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    sharedPool = {
+      renderer,
+      envTexture: envRT.texture,
+      maxAnisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()),
+      dpr,
+      currentW: 320,
+      currentH: 260,
+      entries: new Set(),
+      rafId: 0,
+      swTimerId: null,
+      lastNow: performance.now(),
+      running: false,
+    };
+    return sharedPool;
+  } catch {
+    sharedPoolFailed = true;
+    return null;
+  }
+}
+
+function renderViewerEntry(pool: SharedWebGLPool, entry: ActiveViewerEntry): void {
+  const pixelW = Math.max(1, Math.round(entry.cssWidth * pool.dpr));
+  const pixelH = Math.max(1, Math.round(entry.cssHeight * pool.dpr));
+
+  if (entry.canvas.width !== pixelW || entry.canvas.height !== pixelH) {
+    entry.canvas.width = pixelW;
+    entry.canvas.height = pixelH;
+  }
+
+  if (pool.currentW !== pixelW || pool.currentH !== pixelH) {
+    pool.renderer.setSize(pixelW, pixelH, false);
+    pool.currentW = pixelW;
+    pool.currentH = pixelH;
+  }
+
+  const aspect = entry.cssWidth / Math.max(1, entry.cssHeight);
+  if (Math.abs(entry.camera.aspect - aspect) > 0.001) {
+    entry.camera.aspect = aspect;
+    entry.camera.updateProjectionMatrix();
+  }
+
+  pool.renderer.render(entry.scene, entry.camera);
+  entry.ctx2d.clearRect(0, 0, pixelW, pixelH);
+  entry.ctx2d.drawImage(pool.renderer.domElement, 0, 0, pixelW, pixelH);
+  entry.needsRender = false;
+}
+
+function ensurePoolLoopRunning(pool: SharedWebGLPool): void {
+  if (pool.running) return;
+  pool.running = true;
+  pool.lastNow = performance.now();
+
+  const scheduleNext = () => {
+    if (pool.entries.size === 0) {
+      pool.running = false;
+      return;
     }
-
-    // For full-bleed studio cake photography, create rich sculptural spherical-dome + micro-relief depth
-    return radialDome * 0.65 + luma * 0.35;
-  }
-
-  void main() {
-    vUv = uv;
-    float h = sampleHeight(uv);
-    vHeight = h;
-
-    // Finite-difference 3D surface normal from real photographic luminance & dome curvature
-    float eps = 0.012;
-    float hR = sampleHeight(uv + vec2(eps, 0.0));
-    float hL = sampleHeight(uv - vec2(eps, 0.0));
-    float hU = sampleHeight(uv + vec2(0.0, eps));
-    float hD = sampleHeight(uv - vec2(0.0, eps));
-    vec3 localNormal = normalize(vec3((hL - hR) * uDepth * 2.8, (hD - hU) * uDepth * 2.8, 1.0));
-    vNormalDir = normalize(normalMatrix * localNormal);
-
-    vec3 displaced = position + normal * (h * uDepth);
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(displaced, 1.0);
-  }
-`;
-
-const RELIEF_FRAGMENT = `
-  uniform sampler2D uMap;
-  uniform float uKeyOutCream;
-  uniform vec3 uLightDir;
-  varying vec2 vUv;
-  varying float vHeight;
-  varying vec3 vNormalDir;
-
-  void main() {
-    vec3 col = texture2D(uMap, vUv).rgb;
-    float alpha = 1.0;
-
-    if (uKeyOutCream > 0.5) {
-      // Smoothly remove the seamless warm cream studio background so ONLY the real 3D pastry floats
-      float bgDist = length(col - vec3(0.955, 0.915, 0.855));
-      float edgeFade = 1.0 - smoothstep(0.84, 0.98, length((vUv - 0.5) * 2.0));
-      alpha = smoothstep(0.042, 0.125, bgDist) * edgeFade;
-      if (alpha < 0.02) discard;
+    if (isSoftwareWebGL) {
+      pool.swTimerId = window.setTimeout(() => {
+        pool.swTimerId = null;
+        if (pool.entries.size > 0) {
+          pool.rafId = window.requestAnimationFrame(step);
+        } else {
+          pool.running = false;
+        }
+      }, 45);
     } else {
-      // Softly rounded luxury editorial bevel around full-frame cake photos
-      vec2 edge = abs(vUv - 0.5) * 2.0;
-      float corner = length(max(edge - vec2(0.84), 0.0));
-      alpha = 1.0 - smoothstep(0.12, 0.16, corner);
-      if (alpha < 0.02) discard;
+      pool.rafId = window.requestAnimationFrame(step);
+    }
+  };
+
+  const step = (now: number) => {
+    const dt = Math.min(0.05, Math.max(0.001, (now - pool.lastNow) * 0.001));
+    pool.lastNow = now;
+
+    for (const entry of pool.entries) {
+      const st = entry.state;
+      if (!st.visible && !entry.needsRender) continue;
+
+      if (!st.paused) {
+        entry.elapsed += dt;
+
+        // 1. On mouse enter -> smoothly perform ONE full 360° all-sides showcase spin on its own
+        if (st.autoSweepRemaining > 0.001) {
+          const spinStep = Math.min(st.autoSweepRemaining, dt * 3.15);
+          st.autoSweepRemaining -= spinStep;
+          st.currentYaw += spinStep;
+          st.targetYaw = st.currentYaw;
+          st.hoverAnchorYaw = st.currentYaw;
+          const progress = 1 - st.autoSweepRemaining / (Math.PI * 2);
+          const sweepPitch = BASE_PITCH + Math.sin(progress * Math.PI * 2) * 0.14;
+          st.currentPitch = THREE.MathUtils.damp(st.currentPitch, sweepPitch, 7.5, dt);
+        } else if (st.hovered || st.isDragging) {
+          // 2. Follow mouse direction across all 360° sides & vertical tilt
+          st.currentYaw = THREE.MathUtils.damp(st.currentYaw, st.targetYaw, 6.8, dt);
+          st.currentPitch = THREE.MathUtils.damp(st.currentPitch, st.targetPitch, 6.8, dt);
+        } else {
+          // 3. Gentle continuous 360° turntable rotation when idle
+          st.currentYaw += dt * 0.42;
+          st.targetYaw = st.currentYaw;
+          st.hoverAnchorYaw = st.currentYaw;
+          st.currentPitch = THREE.MathUtils.damp(
+            st.currentPitch,
+            BASE_PITCH + Math.sin(entry.elapsed * 0.7) * 0.05,
+            3.2,
+            dt
+          );
+        }
+
+        entry.pivot.position.y = Math.sin(entry.elapsed * 1.6) * 0.03;
+      }
+
+      entry.pivot.rotation.y = st.currentYaw;
+      entry.pivot.rotation.x = st.currentPitch;
+
+      renderViewerEntry(pool, entry);
     }
 
-    // Subtle physically inspired directional studio lighting + warm rim catchlight as pastry turns
-    vec3 N = normalize(vNormalDir);
-    vec3 L = normalize(uLightDir);
-    vec3 V = vec3(0.0, 0.0, 1.0);
-    vec3 H = normalize(L + V);
+    scheduleNext();
+  };
 
-    float diff = clamp(dot(N, L), 0.0, 1.0);
-    float spec = pow(max(dot(N, H), 0.0), 26.0) * 0.14 * vHeight;
-    float rim = pow(1.0 - max(dot(N, V), 0.0), 2.5) * 0.09 * vHeight;
-
-    vec3 lit = col * (0.92 + diff * 0.14) + vec3(1.0, 0.95, 0.88) * (spec + rim);
-    gl_FragColor = vec4(lit, alpha);
-  }
-`;
+  pool.rafId = window.requestAnimationFrame(step);
+}
 
 /**
- * 3D Realistic Photo-Relief Viewer (100% REAL Food Photography Sculpted in WebGL 3D)
- * - ZERO cartoon clay shapes, ZERO flat paper-card flipping!
- * - Always visible immediately on page load.
- * - Hover -> automatically performs ONE smooth 3D volumetric showcase orbit sweep on its own.
- * - Mouse movement -> smoothly rotates in the direction of your mouse with real 3D depth parallax & shifting studio light.
- * - Click -> immediately STOPS / locks at the exact angle; click again to resume.
+ * Real 3D GLB Interactive Pastry & Cake Viewer
+ * Loads the authentic binary glTF (.glb) 3D models from CRUMB_3D_MODELS and renders them
+ * in a studio-lit Three.js PBR showcase backed by a shared single-WebGLRenderer pool:
+ * - Visible immediately on page load with a gentle 360° turntable rotation.
+ * - Hover -> performs ONE complete smooth 360° all-sides showcase spin on its own.
+ * - Mouse movement / drag -> smoothly rotates across all 360° sides & top angles in your mouse direction.
+ * - Click -> immediately STOPS / locks at that exact angle; click again to resume.
  */
 export function Pastry3DViewer({
   model,
@@ -145,19 +346,23 @@ export function Pastry3DViewer({
   keyOutCreamBg = false,
   onTogglePause,
 }: Pastry3DViewerProps) {
-  const mountRef = useRef<HTMLDivElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [isPaused, setIsPaused] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
+  const [modelLoaded, setModelLoaded] = useState(false);
+  const [fallbackMode, setFallbackMode] = useState(false);
 
-  const stateRef = useRef({
+  const stateRef = useRef<ViewerInteractionState>({
     paused: false,
     hovered: false,
     visible: true,
     autoSweepRemaining: 0,
-    targetYaw: 0,
-    targetPitch: 0,
-    currentYaw: 0,
-    currentPitch: 0,
+    hoverAnchorYaw: 0,
+    targetYaw: 0.35,
+    targetPitch: BASE_PITCH,
+    currentYaw: 0.35,
+    currentPitch: BASE_PITCH,
     isDragging: false,
     dragLastX: 0,
     dragLastY: 0,
@@ -165,197 +370,204 @@ export function Pastry3DViewer({
   });
 
   useEffect(() => {
-    const container = mountRef.current;
-    if (!container) return;
+    const container = containerRef.current;
+    const canvas = canvasRef.current;
+    if (!container || !canvas) return;
+
+    const pool = getSharedWebGLPool();
+    const ctx2d = canvas.getContext('2d');
+    if (!pool || !ctx2d) {
+      setFallbackMode(true);
+      return;
+    }
+
+    let disposed = false;
+    setModelLoaded(false);
+    setFallbackMode(false);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(
-      34,
-      Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight),
-      0.1,
-      50
-    );
-    camera.position.set(0, 0, 3.65);
+    scene.environment = pool.envTexture;
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareWebGL,
-      alpha: true,
-      powerPreference: 'high-performance',
-    });
-    renderer.setClearColor(0x000000, 0);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.setPixelRatio(isSoftwareWebGL ? 1 : Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(container.clientWidth || 300, container.clientHeight || 260);
-    container.appendChild(renderer.domElement);
+    const width = Math.max(1, container.clientWidth || 300);
+    const height = Math.max(1, container.clientHeight || 260);
 
-    const texLoader = new THREE.TextureLoader();
-    const photoTex = texLoader.load(textureUrl, (tex) => {
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.minFilter = THREE.LinearFilter;
-      tex.magFilter = THREE.LinearFilter;
-      const img = tex.image as HTMLImageElement | undefined;
-      if (img && img.width && img.height) {
-        const aspect = img.width / img.height;
-        const baseH = keyOutCreamBg ? 2.15 : 2.05;
-        mesh.scale.set(baseH * aspect, baseH, 1);
-      }
-    });
+    const camera = new THREE.PerspectiveCamera(30, width / height, 0.1, 50);
+    camera.position.set(0, 0.36, 4.18);
+    camera.lookAt(0, -0.02, 0);
 
-    // High-density subdivided plane sculpted in vertex shader by the real photo's depth
-    const geo = new THREE.PlaneGeometry(1, 1, 80, 80);
-    const mat = new THREE.ShaderMaterial({
-      transparent: true,
-      side: THREE.DoubleSide,
-      uniforms: {
-        uMap: { value: photoTex },
-        uDepth: { value: keyOutCreamBg ? 0.42 : 0.28 },
-        uKeyOutCream: { value: keyOutCreamBg ? 1.0 : 0.0 },
-        uLightDir: { value: new THREE.Vector3(0.45, 0.55, 0.85) },
-      },
-      vertexShader: RELIEF_VERTEX,
-      fragmentShader: RELIEF_FRAGMENT,
-    });
+    // Balanced patisserie studio lighting tuned for rich photographic GLB textures
+    const hemiLight = new THREE.HemisphereLight(0xfff7ec, 0x7b564a, 0.65);
+    scene.add(hemiLight);
 
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.scale.set(keyOutCreamBg ? 2.15 : 2.6, 2.05, 1);
-    scene.add(mesh);
+    const keyLight = new THREE.DirectionalLight(0xfff4e4, 1.05);
+    keyLight.position.set(3.4, 4.6, 3.8);
+    scene.add(keyLight);
 
-    // Soft dynamic contact shadow underneath floating studio pastries
-    let shadowMesh: THREE.Mesh | null = null;
-    if (keyOutCreamBg) {
-      const sc = document.createElement('canvas');
-      sc.width = 128;
-      sc.height = 128;
-      const sctx = sc.getContext('2d');
-      if (sctx) {
-        const g = sctx.createRadialGradient(64, 64, 4, 64, 64, 58);
-        g.addColorStop(0, 'rgba(36, 19, 21, 0.24)');
-        g.addColorStop(0.55, 'rgba(36, 19, 21, 0.08)');
-        g.addColorStop(1, 'rgba(36, 19, 21, 0)');
-        sctx.fillStyle = g;
-        sctx.fillRect(0, 0, 128, 128);
-      }
-      const shadowTex = new THREE.CanvasTexture(sc);
-      shadowMesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.9, 0.45),
-        new THREE.MeshBasicMaterial({
-          map: shadowTex,
-          transparent: true,
-          depthWrite: false,
-        })
-      );
-      shadowMesh.position.set(0, -0.94, -0.2);
-      scene.add(shadowMesh);
+    const fillLight = new THREE.DirectionalLight(0xf1f5ff, 0.35);
+    fillLight.position.set(-3.6, 2.0, 2.5);
+    scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0xffe1b6, 0.42);
+    rimLight.position.set(0.4, 3.0, -3.8);
+    scene.add(rimLight);
+
+    const pivot = new THREE.Group();
+    scene.add(pivot);
+
+    // Soft grounded contact shadow underneath the 3D model
+    const shadowCanvas = document.createElement('canvas');
+    shadowCanvas.width = 128;
+    shadowCanvas.height = 128;
+    const sctx = shadowCanvas.getContext('2d');
+    if (sctx) {
+      const grad = sctx.createRadialGradient(64, 64, 6, 64, 64, 60);
+      grad.addColorStop(0, 'rgba(36, 19, 21, 0.24)');
+      grad.addColorStop(0.55, 'rgba(36, 19, 21, 0.09)');
+      grad.addColorStop(1, 'rgba(36, 19, 21, 0)');
+      sctx.fillStyle = grad;
+      sctx.fillRect(0, 0, 128, 128);
     }
+    const shadowTex = new THREE.CanvasTexture(shadowCanvas);
+    const shadowGeo = new THREE.CircleGeometry(1, 48);
+    const shadowMat = new THREE.MeshBasicMaterial({
+      map: shadowTex,
+      transparent: true,
+      depthWrite: false,
+    });
+    const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
+    shadowMesh.rotation.x = -Math.PI / 2;
+    shadowMesh.position.set(0, -0.74, 0);
+    shadowMesh.visible = false;
+    scene.add(shadowMesh);
+
+    const entry: ActiveViewerEntry = {
+      canvas,
+      ctx2d,
+      scene,
+      camera,
+      pivot,
+      state: stateRef.current,
+      cssWidth: width,
+      cssHeight: height,
+      elapsed: 0,
+      needsRender: true,
+    };
+
+    pool.entries.add(entry);
+    ensurePoolLoopRunning(pool);
+
+    let loadedRoot: THREE.Object3D | null = null;
+    const gltfLoader = new GLTFLoader();
+
+    loadCrumb3DModelBuffer(model)
+      .then((buffer) => {
+        if (disposed) return;
+        gltfLoader.parse(
+          buffer,
+          '',
+          (gltf) => {
+            if (disposed) {
+              disposeObject3D(gltf.scene);
+              return;
+            }
+
+            const root = gltf.scene;
+            root.traverse((obj) => {
+              const mesh = obj as THREE.Mesh;
+              if (!mesh.isMesh) return;
+              const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+              for (const mat of mats) {
+                if (!mat) continue;
+                const std = mat as THREE.MeshStandardMaterial;
+                if (std.map) {
+                  std.map.colorSpace = THREE.SRGBColorSpace;
+                  std.map.anisotropy = pool.maxAnisotropy;
+                  std.map.needsUpdate = true;
+                }
+                if ('envMapIntensity' in std) {
+                  std.envMapIntensity = 0.32;
+                }
+                std.needsUpdate = true;
+              }
+            });
+
+            // Auto-center and uniformly normalize every model so zero edges clip during 360° spin
+            root.updateMatrixWorld(true);
+            const box = new THREE.Box3().setFromObject(root);
+            const size = box.getSize(new THREE.Vector3());
+            const center = box.getCenter(new THREE.Vector3());
+            const maxDim = Math.max(size.x, size.y, size.z, 0.001);
+            const targetSpan = 1.92;
+            const scaleFactor = targetSpan / maxDim;
+
+            root.scale.setScalar(scaleFactor);
+            root.position.set(
+              -center.x * scaleFactor,
+              -center.y * scaleFactor,
+              -center.z * scaleFactor
+            );
+
+            loadedRoot = root;
+            pivot.add(root);
+
+            const halfH = size.y * 0.5 * scaleFactor;
+            shadowMesh.position.y = -halfH - 0.08;
+            const footprint = Math.max(size.x, size.z) * scaleFactor * 0.6;
+            shadowMesh.scale.set(footprint, footprint, 1);
+            shadowMesh.visible = true;
+
+            entry.needsRender = true;
+            renderViewerEntry(pool, entry);
+            setModelLoaded(true);
+          },
+          () => {
+            if (!disposed) setFallbackMode(true);
+          }
+        );
+      })
+      .catch(() => {
+        if (!disposed) setFallbackMode(true);
+      });
 
     const io = new IntersectionObserver(
       (entries) => {
         stateRef.current.visible = entries[0]?.isIntersecting ?? true;
+        if (stateRef.current.visible) {
+          entry.needsRender = true;
+        }
       },
-      { threshold: 0.05 }
+      { threshold: 0.02 }
     );
     io.observe(container);
 
-    const handleResize = () => {
-      const w = Math.max(1, container.clientWidth);
-      const h = Math.max(1, container.clientHeight);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-    };
-    const ro = new ResizeObserver(handleResize);
+    const ro = new ResizeObserver(() => {
+      entry.cssWidth = Math.max(1, container.clientWidth);
+      entry.cssHeight = Math.max(1, container.clientHeight);
+      entry.needsRender = true;
+    });
     ro.observe(container);
 
-    let rafId = 0;
-    let lastNow = performance.now();
-    let elapsed = 0;
-
-    const tick = (now: number) => {
-      rafId = window.requestAnimationFrame(tick);
-      const dt = Math.min(0.05, (now - lastNow) * 0.001);
-      lastNow = now;
-
-      const st = stateRef.current;
-      if (!st.visible) return;
-
-      if (!st.paused) {
-        elapsed += dt;
-
-        // 1. On mouse enter -> smoothly complete ONE full orbital 3D inspection sweep on its own
-        if (st.autoSweepRemaining > 0.001) {
-          const step = Math.min(st.autoSweepRemaining, dt * 3.0);
-          st.autoSweepRemaining -= step;
-          const p = 1 - st.autoSweepRemaining / (Math.PI * 2);
-          // Rich volumetric 3D inspection orbit (never flips backwards into a blank card!)
-          st.currentYaw = Math.sin(p * Math.PI * 2) * 0.56;
-          st.currentPitch = Math.sin(p * Math.PI * 4) * 0.16;
-        } else if (st.hovered || st.isDragging) {
-          // 2. Follow mouse direction smoothly
-          st.currentYaw = THREE.MathUtils.damp(st.currentYaw, st.targetYaw, 6.5, dt);
-          st.currentPitch = THREE.MathUtils.damp(st.currentPitch, st.targetPitch, 6.5, dt);
-        } else {
-          // Gentle alive studio breath when idle
-          st.currentYaw = THREE.MathUtils.damp(
-            st.currentYaw,
-            Math.sin(elapsed * 0.85) * 0.12,
-            3.5,
-            dt
-          );
-          st.currentPitch = THREE.MathUtils.damp(
-            st.currentPitch,
-            Math.cos(elapsed * 0.65) * 0.05,
-            3.5,
-            dt
-          );
-        }
-
-        mesh.position.y = Math.sin(elapsed * 1.7) * 0.04;
-      }
-
-      mesh.rotation.y = st.currentYaw;
-      mesh.rotation.x = st.currentPitch;
-
-      // Dynamic studio specular light shifts naturally with rotation
-      mat.uniforms.uLightDir.value.set(
-        0.45 - st.currentYaw * 0.9,
-        0.55 + st.currentPitch * 0.8,
-        0.85
-      );
-
-      if (shadowMesh) {
-        shadowMesh.position.x = -st.currentYaw * 0.22;
-        const scale = 1 - Math.abs(st.currentYaw) * 0.15;
-        shadowMesh.scale.set(scale, 1, 1);
-      }
-
-      renderer.render(scene, camera);
-    };
-    rafId = window.requestAnimationFrame(tick);
-
     return () => {
-      window.cancelAnimationFrame(rafId);
+      disposed = true;
+      pool.entries.delete(entry);
       io.disconnect();
       ro.disconnect();
-      geo.dispose();
-      mat.dispose();
-      photoTex.dispose();
-      if (shadowMesh) {
-        shadowMesh.geometry.dispose();
-        const sm = shadowMesh.material as THREE.MeshBasicMaterial;
-        sm.map?.dispose();
-        sm.dispose();
+      if (loadedRoot) {
+        pivot.remove(loadedRoot);
+        disposeObject3D(loadedRoot);
+        loadedRoot = null;
       }
-      renderer.dispose();
-      if (renderer.domElement.parentElement === container) {
-        container.removeChild(renderer.domElement);
-      }
+      shadowGeo.dispose();
+      shadowTex.dispose();
+      shadowMat.dispose();
     };
-  }, [model, textureUrl, keyOutCreamBg]);
+  }, [model]);
 
   const handlePointerEnter = () => {
     setIsHovered(true);
     const st = stateRef.current;
     st.hovered = true;
+    st.hoverAnchorYaw = st.currentYaw;
     if (!st.paused && st.autoSweepRemaining <= 0.01) {
       st.autoSweepRemaining = Math.PI * 2;
     }
@@ -387,8 +599,9 @@ export function Pastry3DViewer({
         st.dragMoved = true;
         st.autoSweepRemaining = 0;
       }
-      st.targetYaw = THREE.MathUtils.clamp(st.targetYaw + dx * 0.012, -0.68, 0.68);
-      st.targetPitch = THREE.MathUtils.clamp(st.targetPitch + dy * 0.01, -0.45, 0.45);
+      st.targetYaw += dx * 0.015;
+      st.hoverAnchorYaw = st.targetYaw;
+      st.targetPitch = THREE.MathUtils.clamp(st.targetPitch + dy * 0.012, -0.45, 1.15);
       st.dragLastX = e.clientX;
       st.dragLastY = e.clientY;
       return;
@@ -398,8 +611,8 @@ export function Pastry3DViewer({
       const rect = e.currentTarget.getBoundingClientRect();
       const nx = (e.clientX - rect.left) / Math.max(1, rect.width) - 0.5;
       const ny = (e.clientY - rect.top) / Math.max(1, rect.height) - 0.5;
-      st.targetYaw = nx * 1.1;
-      st.targetPitch = ny * 0.65;
+      st.targetYaw = st.hoverAnchorYaw + nx * Math.PI * 2;
+      st.targetPitch = THREE.MathUtils.clamp(BASE_PITCH + ny * 0.95, -0.35, 1.05);
     }
   };
 
@@ -412,7 +625,11 @@ export function Pastry3DViewer({
       e.stopPropagation();
       const nextPaused = !st.paused;
       st.paused = nextPaused;
-      if (nextPaused) st.autoSweepRemaining = 0;
+      if (nextPaused) {
+        st.autoSweepRemaining = 0;
+      } else {
+        st.hoverAnchorYaw = st.currentYaw;
+      }
       setIsPaused(nextPaused);
       onTogglePause?.(nextPaused);
     }
@@ -420,6 +637,7 @@ export function Pastry3DViewer({
 
   return (
     <div
+      ref={containerRef}
       onPointerEnter={handlePointerEnter}
       onPointerLeave={handlePointerLeave}
       onPointerDown={handlePointerDown}
@@ -432,14 +650,36 @@ export function Pastry3DViewer({
           e.preventDefault();
           const next = !stateRef.current.paused;
           stateRef.current.paused = next;
+          if (next) stateRef.current.autoSweepRemaining = 0;
           setIsPaused(next);
           onTogglePause?.(next);
         }
       }}
-      aria-label={`Interactive 3D realistic ${label}. Hover to inspect in 3D, move mouse to direct angle, click to stop or resume.`}
+      aria-label={`Interactive 360-degree 3D model of ${label}. Hover to spin 360 degrees, move or drag mouse to inspect all sides, click to stop or resume.`}
       className={`relative w-full ${heightClass} select-none cursor-grab active:cursor-grabbing ${className}`}
     >
-      <div ref={mountRef} className="w-full h-full" />
+      {fallbackMode ? (
+        <img
+          src={textureUrl}
+          alt={label}
+          referrerPolicy="no-referrer"
+          className={`w-full h-full ${keyOutCreamBg ? 'object-contain p-3' : 'object-cover rounded-2xl'}`}
+        />
+      ) : (
+        <>
+          <canvas ref={canvasRef} className="block w-full h-full" />
+          {!modelLoaded && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <img
+                src={textureUrl}
+                alt={label}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-contain opacity-35 blur-[2px] p-6"
+              />
+            </div>
+          )}
+        </>
+      )}
 
       <div className="pointer-events-none absolute top-2.5 right-2.5 z-10 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FAF6F0]/95 border border-[#6E1E2A]/15 text-[10px] font-mono font-semibold text-[#5B4245]">
         {isPaused ? (
@@ -450,12 +690,12 @@ export function Pastry3DViewer({
         ) : isHovered ? (
           <>
             <Pause className="w-2.5 h-2.5 text-[#C59B43]" />
-            <span>Click to Stop</span>
+            <span>360° · Click to Stop</span>
           </>
         ) : (
           <>
             <RotateCw className="w-2.5 h-2.5 text-[#C59B43]" />
-            <span>3D Real · Hover</span>
+            <span>3D 360° · Hover</span>
           </>
         )}
       </div>
