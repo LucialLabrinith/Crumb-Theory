@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { motion } from 'motion/react';
 import { BookOpen, Flame, Scale, Scissors } from 'lucide-react';
 import {
   PATISSERIE_SHOWCASE_ITEMS,
@@ -7,7 +6,20 @@ import {
   RecipeItem,
 } from '../data/crumbTheoryData';
 import type { GoldenDetailItem } from '../types/storefront';
-import { Tilt3DCard } from './Tilt3DCard';
+import { MovingPastryPhoto, type SweetShape } from './MovingPastryPhoto';
+
+const PATISSERIE_SHAPES: Record<string, SweetShape> = {
+  'french-croissant': 'crescent-pebble',
+  'french-macarons': 'tall-capsule',
+  'vanilla-drip-cupcake': 'cupcake-dome',
+};
+
+const CAKE_SHAPES: Record<string, SweetShape> = {
+  'basque-cheesecake': 'scallop-medallion',
+  'lemon-tea-cake': 'bakery-arch',
+  'chocolate-walnut-tea-cake': 'cocoa-leaf',
+  'cinnamon-apple-tea-cake': 'orchard-circle',
+};
 
 interface CollectionsSectionProps {
   onSelectRecipe: (recipe: RecipeItem) => void;
@@ -88,97 +100,80 @@ export function CollectionsSection({
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
         {/* =================================================================== */}
-        {/* PART 1: OUR BAKERY CREATIONS — REAL STUDIO PHOTOGRAPHY SHOWCASE     */}
+        {/* PART 1: OUR BAKERY CREATIONS — MOVING REAL STUDIO PHOTOGRAPHY       */}
         {/* =================================================================== */}
         <div className="space-y-10">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.35 }}
-            transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
-            className="text-center max-w-2xl mx-auto space-y-2.5 rounded-3xl bg-[#FAF6F0]/92 px-6 py-5"
-          >
+          <div className="text-center max-w-2xl mx-auto space-y-2.5 rounded-3xl bg-[#FAF6F0]/92 px-6 py-5">
             <p className="text-xs font-semibold tracking-[0.18em] uppercase text-[#6E1E2A]">
-              Signature Patisserie · Real Studio Craft
+              Signature Patisserie · Live Rotating Studio Views
             </p>
             <h2 className="font-serif text-3xl sm:text-4xl lg:text-[2.65rem] font-semibold tracking-[-0.015em] text-[#1D0D0F] leading-[1.12] text-balance">
               Our Bakery Creations
             </h2>
             <p className="text-sm sm:text-base text-[#3A2226] leading-relaxed">
-              Explore our flaky French butter croissants, Parisian macarons, and
-              chocolate-drip cupcakes—hover for a smooth studio lift or open their Golden
-              Folio Page for full bake specs.
+              Watch our flaky French butter croissants, Parisian macarons, and
+              chocolate-drip cupcakes move smoothly on their own—hover or click a
+              photo to guide it with your mouse until you click off, or click any
+              text to open its Golden Page.
             </p>
-          </motion.div>
+          </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8">
             {PATISSERIE_SHOWCASE_ITEMS.map((item, idx) => (
-              <motion.div
+              <div
                 key={item.id}
-                initial={{ opacity: 0, y: 24 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.2 }}
-                transition={{
-                  duration: 0.6,
-                  delay: idx * 0.08,
-                  ease: [0.16, 1, 0.3, 1],
-                }}
+                onClick={() => openPastryGoldenPage(item)}
+                className="group h-full rounded-[1.85rem] bg-[#FAF6F0]/96 border border-[#6E1E2A]/14 shadow-[0_18px_45px_-26px_rgba(36,19,21,0.22)] p-6 flex flex-col justify-between transition-all duration-300 hover:border-[#C59B43]/65 hover:-translate-y-1 cursor-pointer"
               >
-                <Tilt3DCard maxTilt={5} className="rounded-[1.85rem]">
-                  <div className="group h-full rounded-[1.85rem] bg-[#FAF6F0]/96 border border-[#6E1E2A]/14 shadow-[0_18px_45px_-26px_rgba(36,19,21,0.22)] p-6 flex flex-col justify-between transition-all duration-300 hover:border-[#C59B43]/65">
-                    {/* Crisp Real Studio Photography Stage */}
+                {/* Frameless Sculpted Sweet Photo (Auto-Moves + Follows Mouse Until Clicked Off) */}
+                <MovingPastryPhoto
+                  src={item.image}
+                  alt={item.title}
+                  variant="patisserie"
+                  shape={PATISSERIE_SHAPES[item.id] ?? 'crescent-pebble'}
+                  heightClass="h-[250px]"
+                  phaseDelay={idx * 0.65}
+                  showStatusPill={true}
+                />
+
+                {/* Clean Editorial Product Details */}
+                <div className="mt-5 space-y-2 text-left">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-semibold tracking-[0.1em] uppercase text-[#6E1E2A]">
+                      {item.category}
+                    </span>
+                    <span className="font-mono font-semibold text-[#241315] tabular-nums">
+                      {item.priceTag}
+                    </span>
+                  </div>
+
+                  <h3 className="font-serif text-xl font-semibold text-[#1D0D0F] group-hover:text-[#6E1E2A] transition-colors leading-snug">
+                    {item.title}
+                  </h3>
+
+                  <p className="text-sm text-[#3A2226] leading-relaxed">
+                    {item.description}
+                  </p>
+
+                  <div className="pt-3 border-t border-[#6E1E2A]/10 flex items-center justify-between gap-2 text-xs">
+                    <span className="font-mono text-[#3A2226] tabular-nums">
+                      {item.bakeSpec}
+                    </span>
+
                     <button
                       type="button"
-                      onClick={() => openPastryGoldenPage(item)}
-                      aria-label={`Open Golden Folio Page for ${item.title}`}
-                      className="relative w-full h-[270px] rounded-2xl bg-[#F7ECDC] overflow-hidden cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E1E2A]"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openPastryGoldenPage(item);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-[#F6E2A1] via-[#DFB75B] to-[#C59B43] text-[#241315] font-semibold text-[11px] shadow-sm hover:brightness-105 transition-all cursor-pointer whitespace-nowrap"
                     >
-                      <img
-                        src={item.image}
-                        alt={item.title}
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-contain p-2 transition-transform duration-500 ease-out group-hover:scale-105"
-                      />
+                      <BookOpen className="w-3.5 h-3.5" />
+                      <span>Golden Page</span>
                     </button>
-
-                    {/* Clean Editorial Product Details */}
-                    <div className="mt-5 space-y-2 text-left">
-                      <div className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className="font-semibold tracking-[0.1em] uppercase text-[#6E1E2A]">
-                          {item.category}
-                        </span>
-                        <span className="font-mono font-semibold text-[#241315] tabular-nums">
-                          {item.priceTag}
-                        </span>
-                      </div>
-
-                      <h3 className="font-serif text-xl font-semibold text-[#1D0D0F] leading-snug">
-                        {item.title}
-                      </h3>
-
-                      <p className="text-sm text-[#3A2226] leading-relaxed">
-                        {item.description}
-                      </p>
-
-                      <div className="pt-3 border-t border-[#6E1E2A]/10 flex items-center justify-between gap-2 text-xs">
-                        <span className="font-mono text-[#3A2226] tabular-nums">
-                          {item.bakeSpec}
-                        </span>
-
-                        <button
-                          type="button"
-                          onClick={() => openPastryGoldenPage(item)}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-[#F6E2A1] via-[#DFB75B] to-[#C59B43] text-[#241315] font-semibold text-[11px] shadow-sm hover:brightness-105 transition-all cursor-pointer whitespace-nowrap"
-                        >
-                          <BookOpen className="w-3.5 h-3.5" />
-                          <span>Golden Page</span>
-                        </button>
-                      </div>
-                    </div>
                   </div>
-                </Tilt3DCard>
-              </motion.div>
+                </div>
+              </div>
             ))}
           </div>
         </div>
@@ -188,13 +183,7 @@ export function CollectionsSection({
         {/* =================================================================== */}
         <div className="pt-10 border-t border-[#6E1E2A]/12">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10 sm:mb-12">
-            <motion.div
-              initial={{ opacity: 0, y: 18 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.35 }}
-              transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
-              className="max-w-2xl rounded-3xl bg-[#FAF6F0]/92 px-6 py-4"
-            >
+            <div className="max-w-2xl rounded-3xl bg-[#FAF6F0]/92 px-6 py-4">
               <p className="text-xs font-semibold tracking-[0.18em] uppercase text-[#6E1E2A]">
                 Signature Eggless Curriculum · Gram-Precision Formulas
               </p>
@@ -202,11 +191,11 @@ export function CollectionsSection({
                 Interactive Cake Formulas &amp; Gram Scalers
               </h3>
               <p className="mt-2 text-sm sm:text-base text-[#3A2226] leading-relaxed">
-                Explore each signature eggless bake, open its Golden Detail Page for crumb
-                science notes, or slice into the interactive scaler to calculate exact gram
-                weights from 0.5x to 2x.
+                Explore each signature eggless bake in smooth live motion, open its
+                Golden Detail Page for crumb science notes, or slice into the interactive
+                scaler to calculate exact gram weights from 0.5x to 2x.
               </p>
-            </motion.div>
+            </div>
 
             <div
               role="tablist"
@@ -239,90 +228,84 @@ export function CollectionsSection({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-7">
             {filteredRecipes.map((recipe, idx) => (
-              <motion.div
+              <div
                 key={recipe.id}
-                initial={{ opacity: 0, y: 24 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.15 }}
-                transition={{
-                  duration: 0.58,
-                  delay: idx * 0.07,
-                  ease: [0.16, 1, 0.3, 1],
-                }}
+                onClick={() => openRecipeGoldenPage(recipe)}
+                className="group h-full flex flex-col rounded-[1.75rem] bg-[#FAF6F0]/96 border border-[#6E1E2A]/14 shadow-[0_18px_40px_-24px_rgba(36,19,21,0.22)] overflow-hidden transition-all duration-300 hover:border-[#C59B43]/65 hover:-translate-y-1 cursor-pointer"
               >
-                <Tilt3DCard maxTilt={5} className="rounded-[1.75rem]">
-                  <div className="group h-full flex flex-col rounded-[1.75rem] bg-[#FAF6F0]/96 border border-[#6E1E2A]/14 shadow-[0_18px_40px_-24px_rgba(36,19,21,0.22)] overflow-hidden transition-all duration-300 hover:border-[#C59B43]/65">
-                    {/* Clean Edge-to-Edge Real Food Photography */}
+                {/* Frameless Sculpted Cake Photo (Auto-Moves + Follows Mouse Until Clicked Off) */}
+                <div className="pt-4 px-3">
+                  <MovingPastryPhoto
+                    src={recipe.image}
+                    alt={recipe.title}
+                    variant="cake"
+                    shape={CAKE_SHAPES[recipe.id] ?? 'bakery-arch'}
+                    heightClass="h-[224px]"
+                    phaseDelay={idx * 0.55}
+                    showStatusPill={true}
+                    compact={true}
+                  />
+                </div>
+
+                {/* Card Body */}
+                <div className="flex flex-col flex-1 p-5 sm:p-6">
+                  <div className="text-[11px] font-semibold tracking-[0.12em] uppercase text-[#6E1E2A]">
+                    {recipe.collectionLabel}
+                  </div>
+
+                  <h3 className="mt-2 font-serif text-xl font-semibold text-[#1D0D0F] group-hover:text-[#6E1E2A] transition-colors leading-snug">
+                    {recipe.title}
+                  </h3>
+
+                  <p className="mt-1.5 text-xs font-medium italic text-[#6E1E2A]/85">
+                    {recipe.subtitle}
+                  </p>
+
+                  <p className="mt-3 text-sm text-[#3A2226] leading-relaxed flex-1">
+                    {recipe.description}
+                  </p>
+
+                  <div className="mt-4 pt-3 border-t border-[#6E1E2A]/10 flex items-center gap-2.5 text-xs font-mono text-[#3A2226] tabular-nums">
+                    <span className="inline-flex items-center gap-1">
+                      <Flame className="w-3.5 h-3.5 text-[#C59B43]" />
+                      {recipe.bakeTemp}
+                    </span>
+                    <span aria-hidden="true" className="text-[#6E1E2A]/25">
+                      /
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <Scale className="w-3.5 h-3.5 text-[#6E1E2A]" />
+                      0.5x–2x
+                    </span>
+                  </div>
+
+                  <div className="mt-3.5 flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => onSelectRecipe(recipe)}
-                      aria-label={`Open recipe and gram scaler for ${recipe.title}`}
-                      className="relative h-[225px] w-full overflow-hidden bg-[#F5EFE6] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#6E1E2A]"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openRecipeGoldenPage(recipe);
+                      }}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-full bg-gradient-to-r from-[#F6E2A1] via-[#DFB75B] to-[#C59B43] text-[#241315] text-[11px] font-semibold shadow-sm hover:brightness-105 transition-all cursor-pointer whitespace-nowrap"
                     >
-                      <img
-                        src={recipe.image}
-                        alt={recipe.title}
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
-                      />
+                      <BookOpen className="w-3.5 h-3.5" />
+                      <span>Golden Page</span>
                     </button>
 
-                    {/* Card Body */}
-                    <div className="flex flex-col flex-1 p-5 sm:p-6">
-                      <div className="text-[11px] font-semibold tracking-[0.12em] uppercase text-[#6E1E2A]">
-                        {recipe.collectionLabel}
-                      </div>
-
-                      <h3 className="mt-2 font-serif text-xl font-semibold text-[#1D0D0F] leading-snug">
-                        {recipe.title}
-                      </h3>
-
-                      <p className="mt-1.5 text-xs font-medium italic text-[#6E1E2A]/85">
-                        {recipe.subtitle}
-                      </p>
-
-                      <p className="mt-3 text-sm text-[#3A2226] leading-relaxed flex-1">
-                        {recipe.description}
-                      </p>
-
-                      <div className="mt-4 pt-3 border-t border-[#6E1E2A]/10 flex items-center gap-2.5 text-xs font-mono text-[#3A2226] tabular-nums">
-                        <span className="inline-flex items-center gap-1">
-                          <Flame className="w-3.5 h-3.5 text-[#C59B43]" />
-                          {recipe.bakeTemp}
-                        </span>
-                        <span aria-hidden="true" className="text-[#6E1E2A]/25">
-                          /
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <Scale className="w-3.5 h-3.5 text-[#6E1E2A]" />
-                          0.5x–2x
-                        </span>
-                      </div>
-
-                      <div className="mt-3.5 flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => openRecipeGoldenPage(recipe)}
-                          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-full bg-gradient-to-r from-[#F6E2A1] via-[#DFB75B] to-[#C59B43] text-[#241315] text-[11px] font-semibold shadow-sm hover:brightness-105 transition-all cursor-pointer whitespace-nowrap"
-                        >
-                          <BookOpen className="w-3.5 h-3.5" />
-                          <span>Golden Page</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => onSelectRecipe(recipe)}
-                          className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-full bg-[#6E1E2A] text-[#FAF6F0] hover:bg-[#541520] text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
-                        >
-                          <Scissors className="w-3.5 h-3.5" />
-                          <span>Slice</span>
-                        </button>
-                      </div>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectRecipe(recipe);
+                      }}
+                      className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-full bg-[#6E1E2A] text-[#FAF6F0] hover:bg-[#541520] text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Scissors className="w-3.5 h-3.5" />
+                      <span>Slice</span>
+                    </button>
                   </div>
-                </Tilt3DCard>
-              </motion.div>
+                </div>
+              </div>
             ))}
           </div>
         </div>

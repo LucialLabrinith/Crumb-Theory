@@ -122,6 +122,212 @@
   animation: slow-spin 26s linear infinite;
 }
 
+/* Smooth 60fps 3D Orbital Showcase Rotation for Bakery Creations & Cake Formulas */
+@keyframes pastry-orbit-3d {
+  0% {
+    transform: perspective(650px) translate3d(-14px, 8px, 0px) rotateY(-38deg) rotateX(10deg) rotateZ(-5.5deg) scale(0.95);
+  }
+  25% {
+    transform: perspective(650px) translate3d(0px, -16px, 0px) rotateY(0deg) rotateX(-8deg) rotateZ(0deg) scale(1.09);
+  }
+  50% {
+    transform: perspective(650px) translate3d(14px, 7px, 0px) rotateY(38deg) rotateX(10deg) rotateZ(5.5deg) scale(0.95);
+  }
+  75% {
+    transform: perspective(650px) translate3d(0px, -10px, 0px) rotateY(0deg) rotateX(12deg) rotateZ(0deg) scale(1.05);
+  }
+  100% {
+    transform: perspective(650px) translate3d(-14px, 8px, 0px) rotateY(-38deg) rotateX(10deg) rotateZ(-5.5deg) scale(0.95);
+  }
+}
+
+@keyframes cake-orbit-3d {
+  0% {
+    transform: perspective(650px) translate3d(-10px, 6px, 0px) rotateY(-32deg) rotateX(9deg) rotateZ(-3.8deg) scale(0.96);
+  }
+  25% {
+    transform: perspective(650px) translate3d(0px, -12px, 0px) rotateY(0deg) rotateX(-7deg) rotateZ(0deg) scale(1.07);
+  }
+  50% {
+    transform: perspective(650px) translate3d(10px, 6px, 0px) rotateY(32deg) rotateX(9deg) rotateZ(3.8deg) scale(0.96);
+  }
+  75% {
+    transform: perspective(650px) translate3d(0px, -8px, 0px) rotateY(0deg) rotateX(10deg) rotateZ(0deg) scale(1.04);
+  }
+  100% {
+    transform: perspective(650px) translate3d(-10px, 6px, 0px) rotateY(-32deg) rotateX(9deg) rotateZ(-3.8deg) scale(0.96);
+  }
+}
+
+@keyframes shadow-orbit-3d {
+  0% {
+    transform: translateX(-56%) scaleX(0.94);
+    opacity: 0.34;
+  }
+  25% {
+    transform: translateX(-50%) scaleX(0.76);
+    opacity: 0.16;
+  }
+  50% {
+    transform: translateX(-44%) scaleX(0.94);
+    opacity: 0.34;
+  }
+  75% {
+    transform: translateX(-50%) scaleX(0.84);
+    opacity: 0.22;
+  }
+  100% {
+    transform: translateX(-56%) scaleX(0.94);
+    opacity: 0.34;
+  }
+}
+
+@keyframes sheen-sweep-3d {
+  0% {
+    transform: translateX(-125%) skewX(-18deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.42;
+  }
+  50% {
+    transform: translateX(125%) skewX(-18deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(125%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+.animate-pastry-orbit {
+  animation: pastry-orbit-3d 4.2s ease-in-out infinite;
+}
+
+.animate-cake-orbit {
+  animation: cake-orbit-3d 4.4s ease-in-out infinite;
+}
+
+.animate-shadow-orbit {
+  animation: shadow-orbit-3d 4.2s ease-in-out infinite;
+}
+
+.animate-sheen-sweep {
+  animation: sheen-sweep-3d 4.2s ease-in-out infinite;
+}
+
+/* Golden Folio Page: 4 Separate Pieces (With Full Picture Inside) Coming Together & Joining in the Middle */
+@keyframes golden-quad-tl {
+  0% {
+    transform: translate3d(-118px, -82px, 0px) rotate(-5.5deg) scale(0.92);
+    opacity: 1;
+  }
+  18% {
+    transform: translate3d(-108px, -74px, 0px) rotate(-4.8deg) scale(0.93);
+    opacity: 1;
+  }
+  82% {
+    transform: translate3d(0px, 0px, 0px) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0px, 0px, 0px) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes golden-quad-tr {
+  0% {
+    transform: translate3d(118px, -82px, 0px) rotate(5.5deg) scale(0.92);
+    opacity: 1;
+  }
+  18% {
+    transform: translate3d(108px, -74px, 0px) rotate(4.8deg) scale(0.93);
+    opacity: 1;
+  }
+  82% {
+    transform: translate3d(0px, 0px, 0px) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0px, 0px, 0px) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes golden-quad-bl {
+  0% {
+    transform: translate3d(-118px, 82px, 0px) rotate(5.5deg) scale(0.92);
+    opacity: 1;
+  }
+  18% {
+    transform: translate3d(-108px, 74px, 0px) rotate(4.8deg) scale(0.93);
+    opacity: 1;
+  }
+  82% {
+    transform: translate3d(0px, 0px, 0px) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0px, 0px, 0px) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes golden-quad-br {
+  0% {
+    transform: translate3d(118px, 82px, 0px) rotate(-5.5deg) scale(0.92);
+    opacity: 1;
+  }
+  18% {
+    transform: translate3d(108px, 74px, 0px) rotate(-4.8deg) scale(0.93);
+    opacity: 1;
+  }
+  82% {
+    transform: translate3d(0px, 0px, 0px) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0px, 0px, 0px) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes golden-seam-flash {
+  0%, 72% {
+    opacity: 0;
+    transform: scale(0.76);
+  }
+  84% {
+    opacity: 1;
+    transform: scale(1.01);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.05);
+  }
+}
+
+.animate-golden-quad-tl {
+  animation: golden-quad-tl 1.08s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-golden-quad-tr {
+  animation: golden-quad-tr 1.08s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-golden-quad-bl {
+  animation: golden-quad-bl 1.08s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-golden-quad-br {
+  animation: golden-quad-br 1.08s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-golden-seam-flash {
+  animation: golden-seam-flash 1.1s ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-seal-spin {
     animation: none;

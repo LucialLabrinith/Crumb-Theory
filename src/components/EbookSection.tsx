@@ -67,7 +67,7 @@ const SIGNATURE_HARDCOVER_BOOKS: SignatureHardcoverBook[] = [
     badge: 'Free Ebook',
     subtitle: 'Burnt Basque, Classic New York & Chocolate Basque',
     tabCategory: 'Free Ebooks',
-    coverImage: EBOOK_COVER_IMAGE,
+    coverImage: '/assets/ebooks/cheesecake-collection.jpg',
     spineTitle: 'BASQUE CHEESECAKE COLLECTION',
     priceLabel: 'FREE PDF',
     isFree: true,
@@ -176,7 +176,7 @@ const SIGNATURE_HARDCOVER_BOOKS: SignatureHardcoverBook[] = [
     badge: 'Baking Science · Glazes',
     subtitle: 'Temperature Control & Glossy Drip Formulas',
     tabCategory: 'Baking Science',
-    coverImage: CARD_IMAGES.chocolateWalnut,
+    coverImage: '/assets/ebooks/premium-celebration-cakes.jpg',
     spineTitle: 'FROSTINGS & GANACHE RATIOS',
     priceLabel: '₹99 · PDF',
     voiceScript:
@@ -256,7 +256,7 @@ export function EbookSection({
     CRUMB_EBOOKS[defaultIdx].id
   );
   const [pageStage, setPageStage] = useState(0);
-  const [autoPlay, setAutoPlay] = useState(true);
+  const [autoPlay, setAutoPlay] = useState(false);
   const [currency, setCurrency] = useState<'INR' | 'USD'>('INR');
   const [activeCategory, setActiveCategory] = useState<EbookCategory>('All');
   const [searchQuery, setSearchQuery] = useState('');
@@ -333,7 +333,7 @@ export function EbookSection({
     return () => window.clearTimeout(timer);
   }, [autoPlay, pageStage, totalStages, selectedBookId, filteredBooks]);
 
-  const handleSelectBook = (chosen: CrumbEbook, openImmediately = true) => {
+  const handleSelectBook = (chosen: CrumbEbook, openImmediately = false) => {
     setSelectedBookId(chosen.id);
     setPageStage(openImmediately ? 1 : 0);
     stageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -567,10 +567,10 @@ export function EbookSection({
                         }}
                       />
 
-                      {/* READABLE INSIDE RECIPE PAGE (Revealed when Front Cover Swings Open 135°!) */}
+                      {/* READABLE INSIDE RECIPE PAGE (Sits behind closed front cover at Z=0, revealed when cover swings open 135°!) */}
                       <div
                         className="absolute inset-0 rounded-r-xl rounded-l-[3px] bg-[#FAF6F0] border border-[#6E1E2A]/20 shadow-[12px_18px_36px_-14px_rgba(36,19,21,0.34)] p-4 flex flex-col justify-between overflow-hidden"
-                        style={{ transform: 'translateZ(2px)' }}
+                        style={{ transform: 'translateZ(0px)' }}
                       >
                         <div
                           aria-hidden="true"
@@ -669,7 +669,7 @@ export function EbookSection({
                         </AnimatePresence>
                       </div>
 
-                      {/* HINGED 3D FRONT HARDCOVER (Swings Open 135° Along Left Spine!) */}
+                      {/* HINGED 3D FRONT HARDCOVER (Strictly at Z=+8px in front before opening; swings open 135° along left spine) */}
                       <motion.div
                         onClick={() => {
                           setOpenBookId((cur) => (cur === vol.id ? null : vol.id));
@@ -683,8 +683,10 @@ export function EbookSection({
                           }
                         }}
                         aria-label={`${vol.title} 3D book. Click to open or close front cover.`}
+                        initial={{ rotateY: 0, z: 8 }}
                         animate={{
                           rotateY: isOpen ? -135 : 0,
+                          z: 8,
                         }}
                         transition={{ duration: 0.72, ease: [0.16, 1, 0.3, 1] }}
                         style={{
@@ -694,10 +696,14 @@ export function EbookSection({
                         }}
                         className="absolute inset-0 rounded-r-xl rounded-l-[3px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E1E2A]"
                       >
-                        {/* Front Cover Artwork */}
+                        {/* Front Cover: Official Full-Color Cover Page Unobstructed at the Very Front */}
                         <div
-                          className="absolute inset-0 rounded-r-xl rounded-l-[3px] overflow-hidden bg-[#241315] border border-[#C59B43]/35 shadow-[14px_20px_36px_-12px_rgba(36,19,21,0.42)]"
-                          style={{ backfaceVisibility: 'hidden' }}
+                          className="absolute inset-0 rounded-r-xl rounded-l-[3px] overflow-hidden bg-[#FAF6F0] border border-[#C59B43]/45 shadow-[14px_20px_36px_-12px_rgba(36,19,21,0.42)]"
+                          style={{
+                            backfaceVisibility: 'hidden',
+                            WebkitBackfaceVisibility: 'hidden',
+                            transform: 'translateZ(1px)',
+                          }}
                         >
                           <img
                             src={vol.coverImage}
@@ -705,22 +711,10 @@ export function EbookSection({
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
                           />
-                          <div className="absolute inset-0 bg-gradient-to-t from-[#241315]/88 via-[#241315]/22 to-transparent" />
-                          <div className="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-[#6E1E2A]/95 text-[#FAF6F0] text-[9px] font-semibold tracking-wider uppercase border border-[#C59B43]/40">
-                            {vol.badge}
-                          </div>
-                          <div className="absolute bottom-3 inset-x-3.5 text-left">
-                            <div className="font-serif text-base font-semibold text-[#FAF6F0] leading-snug drop-shadow">
-                              {vol.title}
-                            </div>
-                            <div className="mt-1 text-[10px] text-[#E4C276] font-mono font-semibold">
-                              {vol.priceLabel} · Click / Hover to Open
-                            </div>
-                          </div>
-                          {/* Spine crease sheen */}
+                          {/* Crisp hardcover spine crease sheen */}
                           <div
                             aria-hidden="true"
-                            className="pointer-events-none absolute top-0 bottom-0 left-0 w-3.5 bg-gradient-to-r from-black/30 via-white/20 to-transparent"
+                            className="pointer-events-none absolute top-0 bottom-0 left-0 w-3.5 bg-gradient-to-r from-black/28 via-white/22 to-transparent"
                           />
                         </div>
 
@@ -729,7 +723,8 @@ export function EbookSection({
                           className="absolute inset-0 rounded-l-xl rounded-r-[3px] bg-[#F3ECE1] border border-[#6E1E2A]/20 p-4 flex flex-col justify-between shadow-inner"
                           style={{
                             backfaceVisibility: 'hidden',
-                            transform: 'rotateY(180deg)',
+                            WebkitBackfaceVisibility: 'hidden',
+                            transform: 'rotateY(180deg) translateZ(1px)',
                           }}
                         >
                           <div>
@@ -752,8 +747,34 @@ export function EbookSection({
                   </div>
 
                   {/* Caption & Quick Controls Beneath Each 3D Volume */}
-                  <div className="mt-2 text-center space-y-1.5 max-w-[260px] rounded-2xl bg-[#FAF6F0]/92 px-3 py-2.5">
-                    <h3 className="font-serif text-base font-semibold text-[#1D0D0F] leading-snug">
+                  <div
+                    onClick={() =>
+                      onOpenGoldenDetail?.({
+                        id: `golden-sig-${vol.id}`,
+                        kicker: vol.badge,
+                        title: vol.title,
+                        subtitle: vol.subtitle,
+                        image: vol.coverImage,
+                        priceOrMetric: vol.priceLabel,
+                        specs: [
+                          { label: 'Collection', value: vol.tabCategory },
+                          { label: 'Edition', value: vol.priceLabel },
+                          { label: 'Format', value: 'Digital PDF' },
+                          { label: 'Dietary', value: '100% Eggless' },
+                        ],
+                        description: vol.pages[0].text,
+                        highlights: [
+                          ...vol.pages[0].bullets,
+                          ...vol.pages[1].bullets.slice(0, 2),
+                        ],
+                        scienceNote: `${vol.pages[0].formula} — ${vol.pages[1].text}`,
+                        voiceScript: vol.voiceScript,
+                        enquiryTopic: 'Digital eBook Purchase',
+                      })
+                    }
+                    className="mt-2 text-center space-y-1.5 max-w-[260px] rounded-2xl bg-[#FAF6F0]/92 px-3 py-2.5 cursor-pointer hover:bg-[#FAF6F0] transition-colors"
+                  >
+                    <h3 className="font-serif text-base font-semibold text-[#1D0D0F] hover:text-[#6E1E2A] transition-colors leading-snug">
                       {vol.title}
                     </h3>
                     <p className="text-xs text-[#3A2226] leading-relaxed">
@@ -762,9 +783,10 @@ export function EbookSection({
                     <div className="pt-1 flex flex-wrap items-center justify-center gap-2">
                       <button
                         type="button"
-                        onClick={() =>
-                          setOpenBookId((cur) => (cur === vol.id ? null : vol.id))
-                        }
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenBookId((cur) => (cur === vol.id ? null : vol.id));
+                        }}
                         className="text-[11px] font-semibold text-[#6E1E2A] hover:underline cursor-pointer"
                       >
                         {isOpen ? 'Close Cover' : 'Open 135° →'}
@@ -772,7 +794,8 @@ export function EbookSection({
                       <span className="text-[#C59B43]">·</span>
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={(e) => {
+                          e.stopPropagation();
                           onOpenGoldenDetail?.({
                             id: `golden-sig-${vol.id}`,
                             kicker: vol.badge,
@@ -794,8 +817,8 @@ export function EbookSection({
                             scienceNote: `${vol.pages[0].formula} — ${vol.pages[1].text}`,
                             voiceScript: vol.voiceScript,
                             enquiryTopic: 'Digital eBook Purchase',
-                          })
-                        }
+                          });
+                        }}
                         className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#F6E2A1] via-[#DFB75B] to-[#C59B43] text-[#241315] text-[10px] font-semibold cursor-pointer hover:brightness-105"
                       >
                         <BookOpen className="w-3 h-3" />
@@ -899,10 +922,10 @@ export function EbookSection({
                       }}
                     />
 
-                    {/* INSIDE RIGHT PAGE */}
+                    {/* INSIDE RIGHT PAGE (Sits behind closed front cover at Z=0) */}
                     <div
                       className="absolute inset-0 rounded-r-2xl rounded-l-[4px] bg-[#FAF6F0] border border-[#6E1E2A]/18 shadow-[14px_20px_42px_-16px_rgba(36,19,21,0.32)] overflow-hidden flex flex-col justify-between p-5 sm:p-6"
-                      style={{ transform: 'translateZ(2px)' }}
+                      style={{ transform: 'translateZ(0px)' }}
                     >
                       <div
                         aria-hidden="true"
@@ -972,7 +995,7 @@ export function EbookSection({
                       </AnimatePresence>
                     </div>
 
-                    {/* HINGED 3D FRONT COVER */}
+                    {/* HINGED 3D FRONT COVER (Strictly at Z=+8px in front before opening!) */}
                     <motion.div
                       onClick={() => handleStepPage(1)}
                       role="button"
@@ -984,7 +1007,8 @@ export function EbookSection({
                         }
                       }}
                       aria-label={`${book.title} cover. Click to open or turn page.`}
-                      animate={{ rotateY: isBookOpen ? -145 : 0 }}
+                      initial={{ rotateY: 0, z: 8 }}
+                      animate={{ rotateY: isBookOpen ? -145 : 0, z: 8 }}
                       transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
                       style={{
                         transformOrigin: 'left center',
@@ -995,7 +1019,11 @@ export function EbookSection({
                     >
                       <div
                         className="absolute inset-0 rounded-r-2xl rounded-l-[4px] overflow-hidden bg-[#FAF6F0] border border-[#6E1E2A]/25 shadow-[18px_24px_45px_-14px_rgba(36,19,21,0.42)]"
-                        style={{ backfaceVisibility: 'hidden' }}
+                        style={{
+                          backfaceVisibility: 'hidden',
+                          WebkitBackfaceVisibility: 'hidden',
+                          transform: 'translateZ(1px)',
+                        }}
                       >
                         <img
                           src={book.coverImage}
@@ -1013,7 +1041,8 @@ export function EbookSection({
                         className="absolute inset-0 rounded-l-2xl rounded-r-[4px] bg-[#F3ECE1] border border-[#6E1E2A]/20 p-5 flex flex-col justify-between shadow-inner"
                         style={{
                           backfaceVisibility: 'hidden',
-                          transform: 'rotateY(180deg)',
+                          WebkitBackfaceVisibility: 'hidden',
+                          transform: 'rotateY(180deg) translateZ(1px)',
                         }}
                       >
                         <div>
@@ -1478,6 +1507,7 @@ export function EbookSection({
                 return (
                   <motion.div
                     key={item.id}
+                    onClick={() => openEbookGoldenPage(item)}
                     initial={{ opacity: 0, rotateX: 16, y: 22, scale: 0.95 }}
                     whileInView={{ opacity: 1, rotateX: 0, y: 0, scale: 1 }}
                     viewport={{ once: true, amount: 0.12 }}
@@ -1486,18 +1516,22 @@ export function EbookSection({
                       delay: Math.min(idx % 5, 4) * 0.05,
                       ease: [0.16, 1, 0.3, 1],
                     }}
-                    className={`group flex flex-col justify-between text-left rounded-2xl p-2.5 sm:p-3 transition-all duration-300 ${
+                    className={`group flex flex-col justify-between text-left rounded-2xl p-2.5 sm:p-3 transition-all duration-300 cursor-pointer ${
                       isSelected
                         ? 'bg-[#6E1E2A] text-[#FAF6F0] shadow-[0_20px_38px_-14px_rgba(110,30,42,0.55)] -translate-y-1'
                         : 'glass-panel text-[#241315] hover:-translate-y-1.5 hover:shadow-lg'
                     }`}
                   >
-                    <button
-                      type="button"
-                      onClick={() => handleSelectBook(item, true)}
-                      className="w-full text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E1E2A] rounded-xl"
-                    >
-                      <div className="relative aspect-[3/4] w-full rounded-xl overflow-hidden bg-[#EAE0D2] shadow-sm">
+                    <div className="w-full text-left">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleSelectBook(item, false);
+                        }}
+                        aria-label={`Preview ${item.title} in interactive 3D reader`}
+                        className="relative aspect-[3/4] w-full rounded-xl overflow-hidden bg-[#EAE0D2] shadow-sm block cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E1E2A]"
+                      >
                         <img
                           src={item.coverImage}
                           alt={item.title}
@@ -1510,12 +1544,12 @@ export function EbookSection({
                             Free
                           </span>
                         )}
-                      </div>
+                      </button>
 
                       <div className="mt-3 px-0.5 space-y-1">
                         <div
                           className={`font-serif text-sm sm:text-[15px] font-semibold leading-snug line-clamp-2 ${
-                            isSelected ? 'text-[#FAF6F0]' : 'text-[#241315]'
+                            isSelected ? 'text-[#FAF6F0]' : 'text-[#241315] group-hover:text-[#6E1E2A] transition-colors'
                           }`}
                         >
                           {item.title}
@@ -1528,7 +1562,7 @@ export function EbookSection({
                           {item.category}
                         </div>
                       </div>
-                    </button>
+                    </div>
 
                     <div className="mt-3 pt-2 border-t border-current/10 px-0.5 flex items-center justify-between gap-2">
                       <span
@@ -1544,7 +1578,10 @@ export function EbookSection({
                       </span>
                       <button
                         type="button"
-                        onClick={() => openEbookGoldenPage(item)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openEbookGoldenPage(item);
+                        }}
                         className={`text-[10px] font-semibold px-2 py-0.5 rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C59B43] ${
                           isSelected
                             ? 'bg-[#E4C276] text-[#241315]'

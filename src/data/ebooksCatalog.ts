@@ -1086,7 +1086,7 @@ export const CRUMB_EBOOKS: CrumbEbook[] = [
     subtitle: 'The Art of the Perfectly Burnt Cheesecake · Complimentary Digital Edition.',
     categories: ['Cake Fundamentals', 'Baking Science'],
     category: 'Cake Fundamentals · Baking Science',
-    coverImage: EBOOK_COVER_IMAGE,
+    coverImage: '/assets/ebooks/cheesecake-collection.jpg',
     priceInr: 0,
     priceUsd: 'FREE',
     isFree: true,
