@@ -1,0 +1,6 @@
+{
+  "name": "CRUMB THEORY — Baking Education",
+  "description": "Where Baking Meets Knowledge. Master eggless tea cakes, burnt Basque cheesecakes, and the science behind every crumb.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
