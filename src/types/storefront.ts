@@ -63,14 +63,7 @@ export interface GoldenDetailItem {
   title: string;
   subtitle: string;
   image?: string;
-  modelType?:
-    | 'croissant'
-    | 'macarons'
-    | 'cupcake'
-    | 'basque-cheesecake'
-    | 'lemon-tea-cake'
-    | 'chocolate-walnut-cake'
-    | 'cinnamon-apple-cake';
+  imageFit?: 'cover' | 'contain';
   priceOrMetric: string;
   specs: Array<{ label: string; value: string }>;
   description: string;
