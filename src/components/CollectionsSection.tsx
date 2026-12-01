@@ -96,7 +96,7 @@ export function CollectionsSection({
   return (
     <section
       id="collections"
-      className="relative py-20 sm:py-24 lg:py-28 bg-gradient-to-b from-transparent via-[#F7F1E8]/55 to-transparent overflow-hidden"
+      className="relative py-20 sm:py-24 lg:py-28 bg-gradient-to-b from-transparent via-[#F7F1E8]/55 to-transparent overflow-x-clip overflow-y-visible"
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
         {/* =================================================================== */}
@@ -125,7 +125,7 @@ export function CollectionsSection({
                 onClick={() => openPastryGoldenPage(item)}
                 className="group h-full rounded-[1.85rem] bg-[#FAF6F0]/96 border border-[#6E1E2A]/14 shadow-[0_18px_45px_-26px_rgba(36,19,21,0.22)] p-6 flex flex-col justify-between transition-all duration-300 hover:border-[#C59B43]/65 hover:-translate-y-1 cursor-pointer"
               >
-                {/* Frameless Sculpted Sweet Photo (Auto-Moves + Follows Mouse Until Clicked Off) */}
+                {/* Frameless Sculpted Sweet Photo (Drops from Top on Scroll + Spring Arrow Follow) */}
                 <MovingPastryPhoto
                   src={item.image}
                   alt={item.title}
@@ -133,6 +133,7 @@ export function CollectionsSection({
                   shape={PATISSERIE_SHAPES[item.id] ?? 'crescent-pebble'}
                   heightClass="h-[250px]"
                   phaseDelay={idx * 0.65}
+                  dropOrder={idx}
                   showStatusPill={true}
                 />
 
@@ -231,10 +232,10 @@ export function CollectionsSection({
               <div
                 key={recipe.id}
                 onClick={() => openRecipeGoldenPage(recipe)}
-                className="group h-full flex flex-col rounded-[1.75rem] bg-[#FAF6F0]/96 border border-[#6E1E2A]/14 shadow-[0_18px_40px_-24px_rgba(36,19,21,0.22)] overflow-hidden transition-all duration-300 hover:border-[#C59B43]/65 hover:-translate-y-1 cursor-pointer"
+                className="group h-full flex flex-col rounded-[1.75rem] bg-[#FAF6F0]/96 border border-[#6E1E2A]/14 shadow-[0_18px_40px_-24px_rgba(36,19,21,0.22)] overflow-visible transition-all duration-300 hover:border-[#C59B43]/65 hover:-translate-y-1 cursor-pointer"
               >
-                {/* Frameless Sculpted Cake Photo (Auto-Moves + Follows Mouse Until Clicked Off) */}
-                <div className="pt-4 px-3">
+                {/* Frameless Sculpted Cake Photo (Drops from Top on Scroll + Spring Arrow Follow) */}
+                <div className="pt-4 px-3 overflow-visible">
                   <MovingPastryPhoto
                     src={recipe.image}
                     alt={recipe.title}
@@ -242,6 +243,7 @@ export function CollectionsSection({
                     shape={CAKE_SHAPES[recipe.id] ?? 'bakery-arch'}
                     heightClass="h-[224px]"
                     phaseDelay={idx * 0.55}
+                    dropOrder={idx}
                     showStatusPill={true}
                     compact={true}
                   />

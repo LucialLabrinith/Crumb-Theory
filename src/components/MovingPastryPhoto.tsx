@@ -17,6 +17,7 @@ interface MovingPastryPhotoProps {
   shape?: SweetShape;
   heightClass?: string;
   phaseDelay?: number;
+  dropOrder?: number;
   showStatusPill?: boolean;
   compact?: boolean;
 }
@@ -28,9 +29,10 @@ interface ShapeStyleConfig {
   innerBg?: string;
 }
 
-const ACTIVE_MOVE_MS = 7000; // Moves smoothly on its own for ~7 seconds (6–8s)
-const REST_BREAK_MS = 10000; // Then stops cleanly for a 10-second break
+const ACTIVE_MOVE_MS = 7500; // Moves fluidly on its own for ~7.5 seconds
+const REST_BREAK_MS = 10000; // Calm 10-second rest break when unattended
 const TOTAL_CYCLE_MS = ACTIVE_MOVE_MS + REST_BREAK_MS;
+const POINTER_WAKE_MS = 1800; // Magnetic arrow follow stays responsive right after cursor movement
 
 const SHAPE_CONFIGS: Record<SweetShape, ShapeStyleConfig> = {
   'crescent-pebble': {
@@ -97,12 +99,25 @@ const SCALLOP_CLIP_PATH = (() => {
   return pts.join(' ');
 })();
 
+interface SpringAxis {
+  val: number;
+  vel: number;
+}
+
+function stepSpring(axis: SpringAxis, target: number, stiffness: number, damping: number, dt: number) {
+  const force = (target - axis.val) * stiffness;
+  axis.vel = (axis.vel + force * dt) * Math.exp(-damping * dt);
+  axis.val += axis.vel * dt;
+}
+
 /**
- * Frameless sculpted sweet photography:
- * - Each sweet floats freely in its own complementary organic shape (no outer frame box).
- * - Moves gracefully in 3D for ~7 seconds, then smoothly settles and stops for a 10-second break, repeating.
- * - Hovering or clicking wakes it to follow your mouse until clicked off (which then settles into a calm 10-second rest).
- * - Click stops propagation so clicking card text outside opens the Golden Page.
+ * Frameless sculpted sweet photography with fluid spring physics:
+ * - When scrolled into view, each sweet drops down from the top of the current screen
+ *   into its designated spot with a playful spring bounce.
+ * - Immediately moves fluidly in 3D on its own AND follows your mouse arrow across the screen
+ *   with responsive magnetic spring physics (never rigid).
+ * - Takes a calm 10-second rest break after ~7.5s unattended; moving the arrow over it or clicking
+ *   wakes it immediately, and clicking off settles it gently into a rest break.
  */
 export function MovingPastryPhoto({
   src,
@@ -111,6 +126,7 @@ export function MovingPastryPhoto({
   shape,
   heightClass = 'h-[245px]',
   phaseDelay = 0,
+  dropOrder = 0,
   showStatusPill = true,
   compact = false,
 }: MovingPastryPhotoProps) {
@@ -128,10 +144,43 @@ export function MovingPastryPhoto({
   const isHoveredRef = useRef(false);
   const isMouseLockedRef = useRef(false);
   const isRestingRef = useRef(false);
+  const isVisibleRef = useRef(false);
 
-  const pointerTargetRef = useRef({ rx: 0, ry: 0, rz: 0, tx: 0, ty: 0 });
-  const currentPoseRef = useRef({ rx: 0, ry: 0, rz: 0, tx: 0, ty: 0, scale: 1 });
+  // Latest cursor arrow coordinates (anywhere in the viewport)
+  const pointerClientRef = useRef<{ x: number; y: number; active: boolean; lastMove: number }>({
+    x: 0,
+    y: 0,
+    active: false,
+    lastMove: 0,
+  });
+
+  // Spring-driven pose axes for buttery, organic movement (no rigid linear lerp)
+  const springsRef = useRef({
+    rx: { val: 0, vel: 0 },
+    ry: { val: 0, vel: 0 },
+    rz: { val: 0, vel: 0 },
+    tx: { val: 0, vel: 0 },
+    ty: { val: 0, vel: 0 },
+    scale: { val: 1, vel: 0 },
+    dropY: { val: 0, vel: 0 },
+    dropRz: { val: 0, vel: 0 },
+  });
+
+  // Scroll drop-from-top state machine
+  const dropStateRef = useRef<{
+    stage: 'waiting' | 'falling' | 'landed';
+    releaseAt: number;
+    startOffset: number;
+    hasTriggeredOnce: boolean;
+  }>({
+    stage: 'waiting',
+    releaseAt: 0,
+    startOffset: -460,
+    hasTriggeredOnce: false,
+  });
+
   const cycleOriginRef = useRef<number>(0);
+  const manualRestUntilRef = useRef<number>(0);
 
   const isPatisserie = variant === 'patisserie';
   const resolvedShape: SweetShape =
@@ -146,42 +195,185 @@ export function MovingPastryPhoto({
     isMouseLockedRef.current = isMouseLocked;
   }, [isMouseLocked]);
 
-  const startRestBreak = () => {
-    // Shift cycle origin so we immediately enter the 10-second calm rest break
-    cycleOriginRef.current = performance.now() - ACTIVE_MOVE_MS;
+  const startManualRestBreak = () => {
+    const now = performance.now();
+    manualRestUntilRef.current = now + REST_BREAK_MS;
+    cycleOriginRef.current = now - ACTIVE_MOVE_MS;
     if (!isRestingRef.current) {
       isRestingRef.current = true;
       setIsResting(true);
     }
   };
 
-  const updateTiltFromClientPoint = (clientX: number, clientY: number) => {
+  // Global passive mouse-arrow tracker so pictures respond fluidly to the cursor anywhere nearby
+  useEffect(() => {
+    const handlePointerMove = (e: PointerEvent) => {
+      pointerClientRef.current.x = e.clientX;
+      pointerClientRef.current.y = e.clientY;
+      pointerClientRef.current.active = true;
+      pointerClientRef.current.lastMove = performance.now();
+    };
+    const handlePointerLeaveDoc = () => {
+      pointerClientRef.current.active = false;
+    };
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    document.addEventListener('pointerleave', handlePointerLeaveDoc);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      document.removeEventListener('pointerleave', handlePointerLeaveDoc);
+    };
+  }, []);
+
+  // Scroll visibility observer: drops each picture from the TOP of the current viewport into its spot!
+  useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    const dx = Math.max(-1.25, Math.min(1.25, (clientX - cx) / Math.max(1, rect.width / 2)));
-    const dy = Math.max(-1.25, Math.min(1.25, (clientY - cy) / Math.max(1, rect.height / 2)));
 
-    pointerTargetRef.current = {
-      rx: -dy * (isPatisserie ? 22 : 19),
-      ry: dx * (isPatisserie ? 32 : 28),
-      rz: dx * 4.5,
-      tx: dx * 12,
-      ty: dy * 10 - 6,
+    const triggerDropFromTop = () => {
+      const rect = el.getBoundingClientRect();
+      // Start right at/above the top of the user's current viewport wherever they scrolled to!
+      const dropDistance = -Math.max(360, Math.min(rect.top + 155, 760));
+      const tiltDir = dropOrder % 2 === 0 ? -1 : 1;
+      const sp = springsRef.current;
+      sp.dropY.val = dropDistance;
+      sp.dropY.vel = 0;
+      sp.dropRz.val = tiltDir * 15;
+      sp.dropRz.vel = 0;
+      sp.rx.val = -24;
+      sp.rx.vel = 0;
+      sp.scale.val = 0.86;
+      sp.scale.vel = 0;
+
+      const now = performance.now();
+      dropStateRef.current = {
+        stage: 'falling',
+        releaseAt: now + dropOrder * 135,
+        startOffset: dropDistance,
+        hasTriggeredOnce: true,
+      };
+      // Fresh 7.5s active motion window starts as soon as it drops in!
+      cycleOriginRef.current = now + dropOrder * 135 + 420;
+      manualRestUntilRef.current = 0;
+      if (isRestingRef.current) {
+        isRestingRef.current = false;
+        setIsResting(false);
+      }
     };
-  };
 
-  // Smooth 60fps animation engine: 7s active orbit -> 10s calm rest break -> repeat,
-  // with instant seamless handoff to mouse-follow when hovered/clicked.
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          isVisibleRef.current = entry.isIntersecting;
+          if (entry.isIntersecting) {
+            if (dropStateRef.current.stage === 'waiting') {
+              triggerDropFromTop();
+            }
+          } else {
+            // Reset to 'waiting' only when scrolled well back above this section,
+            // so scrolling down again replays the joyful fall from the top of the screen
+            const rect = entry.boundingClientRect;
+            if (rect.top > window.innerHeight + 60) {
+              dropStateRef.current.stage = 'waiting';
+            }
+          }
+        }
+      },
+      { threshold: 0.12 }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [dropOrder]);
+
+  // 60fps spring-physics animation loop:
+  // 1) Scroll drop-from-top-of-viewport with soft bounce
+  // 2) Live organic 3D float + global magnetic arrow following + strong hover/lock steering
+  // 3) Graceful 7.5s active -> 10s calm rest cycle when mouse is idle
   useEffect(() => {
     let rafId = 0;
-    const staggerMs = Math.abs(phaseDelay) * 350;
-    cycleOriginRef.current = performance.now() - staggerMs;
+    let lastTime = performance.now();
 
     const tick = (now: number) => {
-      const trackingMouse = isHoveredRef.current || isMouseLockedRef.current;
+      const dt = Math.min(0.032, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+
+      const el = containerRef.current;
+      const sweetEl = sweetElRef.current;
+      const shadowEl = shadowElRef.current;
+      const sp = springsRef.current;
+      const ds = dropStateRef.current;
+
+      // 1. Scroll-triggered drop-from-top spring
+      let dropOpacity = 1;
+      if (ds.stage === 'waiting') {
+        dropOpacity = 0;
+        sp.dropY.val = ds.startOffset;
+        sp.dropY.vel = 0;
+      } else if (ds.stage === 'falling') {
+        if (now < ds.releaseAt) {
+          dropOpacity = 0;
+        } else {
+          dropOpacity = 1;
+          // Lively gravity-spring with subtle bouncy landing
+          stepSpring(sp.dropY, 0, 155, 10.5, dt);
+          stepSpring(sp.dropRz, 0, 125, 9.5, dt);
+          if (Math.abs(sp.dropY.val) < 1.2 && Math.abs(sp.dropY.vel) < 14) {
+            sp.dropY.val = 0;
+            sp.dropY.vel = 0;
+            sp.dropRz.val = 0;
+            sp.dropRz.vel = 0;
+            ds.stage = 'landed';
+          }
+        }
+      } else {
+        stepSpring(sp.dropY, 0, 180, 16, dt);
+        stepSpring(sp.dropRz, 0, 150, 14, dt);
+      }
+
+      // 2. Compute target pose from arrow tracking + organic 3D motion
+      const directTracking = isHoveredRef.current || isMouseLockedRef.current;
+      const ptr = pointerClientRef.current;
+      const ptrRecentlyMoved =
+        ptr.active && now - ptr.lastMove < POINTER_WAKE_MS && isVisibleRef.current;
+      const inManualRest = !directTracking && now < manualRestUntilRef.current;
+
+      let arrowRx = 0;
+      let arrowRy = 0;
+      let arrowRz = 0;
+      let arrowTx = 0;
+      let arrowTy = 0;
+
+      if (el && (directTracking || (ptr.active && isVisibleRef.current && !inManualRest))) {
+        const rect = el.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const rawDx = ptr.x - cx;
+        const rawDy = ptr.y - cy;
+
+        if (directTracking) {
+          const dx = Math.max(-1.35, Math.min(1.35, rawDx / Math.max(1, rect.width / 2)));
+          const dy = Math.max(-1.35, Math.min(1.35, rawDy / Math.max(1, rect.height / 2)));
+          arrowRx = -dy * (isPatisserie ? 25 : 22);
+          arrowRy = dx * (isPatisserie ? 35 : 31);
+          arrowRz = dx * 6.5;
+          arrowTx = dx * 16;
+          arrowTy = dy * 13 - 8;
+        } else {
+          // Smooth magnetic follow of the mouse arrow across the visible screen
+          const dist = Math.hypot(rawDx, rawDy);
+          const influence = 1 / (1 + dist / 520);
+          const nx = Math.max(-1, Math.min(1, rawDx / 280));
+          const ny = Math.max(-1, Math.min(1, rawDy / 240));
+          const fade = Math.max(0, 1 - Math.max(0, now - ptr.lastMove - 1200) / 1400);
+          const k = influence * fade;
+          arrowRx = -ny * (isPatisserie ? 14 : 12) * k;
+          arrowRy = nx * (isPatisserie ? 22 : 19) * k;
+          arrowRz = nx * 4.2 * k;
+          arrowTx = nx * 11 * k;
+          arrowTy = ny * 8 * k;
+        }
+      }
+
       let targetRx = 0;
       let targetRy = 0;
       let targetRz = 0;
@@ -189,22 +381,24 @@ export function MovingPastryPhoto({
       let targetTy = 0;
       let targetScale = 1;
 
-      if (trackingMouse) {
-        const pt = pointerTargetRef.current;
-        targetRx = pt.rx;
-        targetRy = pt.ry;
-        targetRz = pt.rz;
-        targetTx = pt.tx;
-        targetTy = pt.ty;
-        targetScale = 1.05;
+      if (directTracking) {
+        targetRx = arrowRx;
+        targetRy = arrowRy;
+        targetRz = arrowRz;
+        targetTx = arrowTx;
+        targetTy = arrowTy;
+        targetScale = 1.07;
         if (isRestingRef.current) {
           isRestingRef.current = false;
           setIsResting(false);
         }
       } else {
+        const elapsedRaw = now - cycleOriginRef.current;
         const elapsed =
-          ((now - cycleOriginRef.current) % TOTAL_CYCLE_MS + TOTAL_CYCLE_MS) % TOTAL_CYCLE_MS;
-        const restingNow = elapsed >= ACTIVE_MOVE_MS;
+          elapsedRaw < 0
+            ? 0
+            : ((elapsedRaw % TOTAL_CYCLE_MS) + TOTAL_CYCLE_MS) % TOTAL_CYCLE_MS;
+        const restingNow = inManualRest || (!ptrRecentlyMoved && elapsed >= ACTIVE_MOVE_MS);
 
         if (restingNow !== isRestingRef.current) {
           isRestingRef.current = restingNow;
@@ -212,60 +406,76 @@ export function MovingPastryPhoto({
         }
 
         if (!restingNow) {
-          // Smooth fade-in and fade-out envelope at the start and end of the 7s motion window
-          const edgeFadeMs = 650;
+          // Smooth start/stop envelope for the autonomous 7.5s float
           let env = 1;
-          if (elapsed < edgeFadeMs) {
-            env = elapsed / edgeFadeMs;
-          } else if (elapsed > ACTIVE_MOVE_MS - edgeFadeMs) {
-            env = (ACTIVE_MOVE_MS - elapsed) / edgeFadeMs;
+          if (!ptrRecentlyMoved) {
+            const edgeFadeMs = 600;
+            if (elapsed < edgeFadeMs) {
+              env = elapsed / edgeFadeMs;
+            } else if (elapsed > ACTIVE_MOVE_MS - edgeFadeMs) {
+              env = (ACTIVE_MOVE_MS - elapsed) / edgeFadeMs;
+            }
+            env = env * env * (3 - 2 * env);
           }
-          // Smoothstep envelope for organic start & stop
-          const smoothEnv = env * env * (3 - 2 * env);
 
-          const periodSec = isPatisserie ? 4.2 : 4.4;
-          const phase = ((now + phaseDelay * 1000) / (periodSec * 1000)) * Math.PI * 2;
-          const ampY = isPatisserie ? 22 : 18;
-          const ampX = isPatisserie ? 8.5 : 7;
-          const ampZ = isPatisserie ? 2.6 : 2.1;
-          const liftPx = isPatisserie ? 9 : 7;
+          const t = (now + phaseDelay * 1000) / 1000;
+          const baseFreq = isPatisserie ? 1.55 : 1.45;
+          const ampY = isPatisserie ? 24 : 20;
+          const ampX = isPatisserie ? 10.5 : 9;
+          const ampZ = isPatisserie ? 3.8 : 3.2;
+          const liftPx = isPatisserie ? 11 : 9;
 
-          targetRy = Math.sin(phase) * ampY * smoothEnv;
-          targetRx = Math.cos(phase * 1.15) * ampX * smoothEnv;
-          targetRz = Math.sin(phase * 0.85) * ampZ * smoothEnv;
-          targetTx = Math.sin(phase) * 3.5 * smoothEnv;
-          targetTy = (-liftPx * (0.5 - 0.5 * Math.cos(phase * 1.5))) * smoothEnv;
-          targetScale = 1 + 0.03 * smoothEnv;
+          const autoRy = (Math.sin(t * baseFreq) * 0.78 + Math.sin(t * baseFreq * 0.52 + 1.1) * 0.22) * ampY * env;
+          const autoRx = (Math.cos(t * baseFreq * 1.12) * 0.75 + Math.sin(t * baseFreq * 0.65) * 0.25) * ampX * env;
+          const autoRz = Math.sin(t * baseFreq * 0.85 + 0.4) * ampZ * env;
+          const autoTx = Math.sin(t * baseFreq * 0.9) * 5.5 * env;
+          const autoTy = (-liftPx * (0.5 - 0.5 * Math.cos(t * baseFreq * 1.35))) * env;
+
+          targetRy = autoRy + arrowRy;
+          targetRx = autoRx + arrowRx;
+          targetRz = autoRz + arrowRz;
+          targetTx = autoTx + arrowTx;
+          targetTy = autoTy + arrowTy;
+          targetScale = 1 + 0.032 * env;
         }
       }
 
-      const cur = currentPoseRef.current;
-      const lerp = trackingMouse ? 0.16 : 0.09;
-      cur.rx += (targetRx - cur.rx) * lerp;
-      cur.ry += (targetRy - cur.ry) * lerp;
-      cur.rz += (targetRz - cur.rz) * lerp;
-      cur.tx += (targetTx - cur.tx) * lerp;
-      cur.ty += (targetTy - cur.ty) * lerp;
-      cur.scale += (targetScale - cur.scale) * lerp;
+      // Spring stiffness & damping: lively & fluid when tracking arrow, supple when floating
+      const stiffness = directTracking ? 175 : 92;
+      const damping = directTracking ? 13 : 9.5;
+      stepSpring(sp.rx, targetRx, stiffness, damping, dt);
+      stepSpring(sp.ry, targetRy, stiffness, damping, dt);
+      stepSpring(sp.rz, targetRz, stiffness, damping, dt);
+      stepSpring(sp.tx, targetTx, stiffness, damping, dt);
+      stepSpring(sp.ty, targetTy, stiffness, damping, dt);
+      stepSpring(sp.scale, targetScale, 120, 11, dt);
 
-      if (sweetElRef.current) {
-        sweetElRef.current.style.transform = `perspective(650px) translate3d(${cur.tx.toFixed(
+      const totalTy = sp.ty.val + sp.dropY.val;
+      const totalRz = sp.rz.val + sp.dropRz.val;
+
+      if (sweetEl) {
+        sweetEl.style.opacity = String(dropOpacity);
+        sweetEl.style.transform = `perspective(680px) translate3d(${sp.tx.val.toFixed(
           2
-        )}px, ${cur.ty.toFixed(2)}px, 0px) rotateY(${cur.ry.toFixed(
+        )}px, ${totalTy.toFixed(2)}px, 0px) rotateY(${sp.ry.val.toFixed(
           2
-        )}deg) rotateX(${cur.rx.toFixed(2)}deg) rotateZ(${cur.rz.toFixed(
+        )}deg) rotateX(${sp.rx.val.toFixed(2)}deg) rotateZ(${totalRz.toFixed(
           2
-        )}deg) scale(${cur.scale.toFixed(4)})`;
+        )}deg) scale(${sp.scale.val.toFixed(4)})`;
       }
 
-      if (shadowElRef.current) {
-        const shadowShift = -50 - cur.ry * 0.28;
-        const shadowScale = 0.92 - Math.abs(cur.ty) * 0.008;
-        const shadowOpacity = 0.28 - Math.abs(cur.ty) * 0.006;
-        shadowElRef.current.style.transform = `translateX(${shadowShift.toFixed(
+      if (shadowEl) {
+        const dropProgress =
+          ds.stage === 'waiting'
+            ? 0
+            : Math.max(0, Math.min(1, 1 - Math.abs(sp.dropY.val) / Math.max(1, Math.abs(ds.startOffset))));
+        const shadowShift = -50 - sp.ry.val * 0.3;
+        const shadowScale = (0.35 + 0.58 * dropProgress) - Math.abs(sp.ty.val) * 0.006;
+        const shadowOpacity = (0.28 - Math.abs(sp.ty.val) * 0.005) * dropProgress * dropOpacity;
+        shadowEl.style.transform = `translateX(${shadowShift.toFixed(
           2
-        )}%) scaleX(${shadowScale.toFixed(3)})`;
-        shadowElRef.current.style.opacity = Math.max(0.14, shadowOpacity).toFixed(3);
+        )}%) scaleX(${Math.max(0.2, shadowScale).toFixed(3)})`;
+        shadowEl.style.opacity = Math.max(0, shadowOpacity).toFixed(3);
       }
 
       rafId = window.requestAnimationFrame(tick);
@@ -275,18 +485,14 @@ export function MovingPastryPhoto({
     return () => window.cancelAnimationFrame(rafId);
   }, [isPatisserie, phaseDelay]);
 
+  // Global click-outside & Escape handler when locked into mouse control
   useEffect(() => {
     if (!isMouseLocked) return;
-
-    const handleGlobalMove = (e: PointerEvent) => {
-      updateTiltFromClientPoint(e.clientX, e.clientY);
-    };
 
     const releaseAndRest = () => {
       setIsMouseLocked(false);
       setIsHovered(false);
-      pointerTargetRef.current = { rx: 0, ry: 0, rz: 0, tx: 0, ty: 0 };
-      startRestBreak();
+      startManualRestBreak();
     };
 
     const handleClickOutside = (e: PointerEvent) => {
@@ -302,35 +508,23 @@ export function MovingPastryPhoto({
       }
     };
 
-    window.addEventListener('pointermove', handleGlobalMove, { passive: true });
     document.addEventListener('pointerdown', handleClickOutside, true);
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      window.removeEventListener('pointermove', handleGlobalMove);
       document.removeEventListener('pointerdown', handleClickOutside, true);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isMouseLocked, isPatisserie]);
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    updateTiltFromClientPoint(e.clientX, e.clientY);
-  };
-
-  const handlePointerLeave = () => {
-    setIsHovered(false);
-    if (!isMouseLocked) {
-      pointerTargetRef.current = { rx: 0, ry: 0, rz: 0, tx: 0, ty: 0 };
-    }
-  };
+  }, [isMouseLocked]);
 
   const handlePhotoClick = (e: React.SyntheticEvent) => {
     e.stopPropagation();
     setIsMouseLocked((prev) => {
       const next = !prev;
-      if (!next) {
+      if (next) {
+        manualRestUntilRef.current = 0;
+      } else {
         setIsHovered(false);
-        pointerTargetRef.current = { rx: 0, ry: 0, rz: 0, tx: 0, ty: 0 };
-        startRestBreak();
+        startManualRestBreak();
       }
       return next;
     });
@@ -358,13 +552,18 @@ export function MovingPastryPhoto({
         }
       }}
       onPointerEnter={(e) => {
+        manualRestUntilRef.current = 0;
+        pointerClientRef.current.x = e.clientX;
+        pointerClientRef.current.y = e.clientY;
+        pointerClientRef.current.active = true;
+        pointerClientRef.current.lastMove = performance.now();
         setIsHovered(true);
-        updateTiltFromClientPoint(e.clientX, e.clientY);
       }}
-      onPointerMove={handlePointerMove}
-      onPointerLeave={handlePointerLeave}
-      aria-label={`${alt}. Sculpted rotating studio view. Moves on its own for 7 seconds then rests for 10 seconds; hover or click to guide with your mouse, click outside to stop.`}
-      className={`relative w-full ${heightClass} flex items-center justify-center bg-transparent select-none cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E1E2A] rounded-2xl`}
+      onPointerLeave={() => {
+        setIsHovered(false);
+      }}
+      aria-label={`${alt}. Sculpted rotating studio view. Drops in when scrolled, moves smoothly on its own and follows your cursor arrow; click to lock cursor control or click outside to rest.`}
+      className={`relative w-full ${heightClass} flex items-center justify-center bg-transparent select-none cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6E1E2A] rounded-2xl overflow-visible`}
     >
       {/* Inline SVG ClipPath for Scalloped Basque Parchment Medallion */}
       {shapeCfg.useScallopClip && (
@@ -384,19 +583,20 @@ export function MovingPastryPhoto({
         className="pointer-events-none absolute z-0 bottom-1.5 left-1/2 w-[56%] h-4 rounded-full bg-[#3A2218] blur-md"
         style={{
           transform: 'translateX(-50%) scaleX(0.92)',
-          opacity: 0.26,
+          opacity: 0,
         }}
       />
 
       {/* Frameless Floating Sculpted Sweet Image */}
-      <div className="relative z-10 isolate w-full h-full flex items-center justify-center">
+      <div className="relative z-10 isolate w-full h-full flex items-center justify-center overflow-visible">
         <div
           ref={sweetElRef}
           className={`relative flex items-center justify-center ${shapeCfg.sizeClass} will-change-transform`}
           style={{
+            opacity: 0,
             filter: isMouseLocked
-              ? 'drop-shadow(0 20px 26px rgba(110, 30, 42, 0.34))'
-              : 'drop-shadow(0 16px 20px rgba(36, 19, 21, 0.24))',
+              ? 'drop-shadow(0 22px 28px rgba(110, 30, 42, 0.36))'
+              : 'drop-shadow(0 16px 22px rgba(36, 19, 21, 0.25))',
           }}
         >
           <div
@@ -431,22 +631,22 @@ export function MovingPastryPhoto({
           {isMouseLocked ? (
             <>
               <MousePointer2 className="w-3 h-3 text-[#6E1E2A]" />
-              <span>{compact ? 'Mouse · Click Off' : 'Following Mouse · Click Off'}</span>
+              <span>{compact ? 'Cursor · Click Off' : 'Following Arrow · Click Off'}</span>
             </>
           ) : isHovered ? (
             <>
               <MousePointer2 className="w-3 h-3 text-[#B6842D]" />
-              <span>{compact ? 'With Mouse' : 'Following Mouse · Click to Lock'}</span>
+              <span>{compact ? 'With Arrow' : 'Following Arrow · Click to Lock'}</span>
             </>
           ) : isResting ? (
             <>
               <Pause className="w-3 h-3 text-[#8E6A26]" />
-              <span>{compact ? 'Resting · Click' : 'Resting · Hover or Click'}</span>
+              <span>{compact ? 'Resting · Move' : 'Resting · Move Arrow or Click'}</span>
             </>
           ) : (
             <>
               <RotateCw className="w-3 h-3 text-[#B6842D] animate-spin [animation-duration:3.5s]" />
-              <span>{compact ? 'Auto 3D' : 'Auto 3D · Hover or Click'}</span>
+              <span>{compact ? 'Live 3D' : 'Live 3D · Follows Arrow'}</span>
             </>
           )}
         </div>
